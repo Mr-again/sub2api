@@ -534,7 +534,7 @@ func TestBuildUpstreamRequest_OAuthMimicHaiku_PreservesContextManagementEndToEnd
 		"oauth-tok", "oauth", "claude-haiku-4-5", false, true, // mimicClaudeCode=true
 	)
 	require.NoError(t, err)
-	require.Equal(t, []string{"en-US,en;q=0.9"}, req.Header["accept-language"])
+	require.Equal(t, []string{"en-US"}, req.Header["accept-language"])
 
 	outBody := readUpstreamBodyForTest(t, req)
 	outBeta := getHeaderRaw(req.Header, "anthropic-beta")
@@ -625,7 +625,7 @@ func TestBuildUpstreamRequest_OAuthTransparentHaikuWithRealCCBeta_PreservesField
 		"oauth-tok", "oauth", "claude-haiku-4-5", false, false, // mimicClaudeCode=false（真 CC）
 	)
 	require.NoError(t, err)
-	require.Equal(t, []string{"en-US,en;q=0.9"}, req.Header["accept-language"])
+	require.Equal(t, []string{"en-US"}, req.Header["accept-language"])
 	require.Empty(t, req.Header.Values("Accept-Language"))
 
 	outBody := readUpstreamBodyForTest(t, req)
@@ -657,7 +657,7 @@ func TestBuildCountTokensRequest_OAuthMimicHaiku_PreservesContextManagementEndTo
 		"oauth-tok", "oauth", "claude-haiku-4-5", true, // mimicClaudeCode=true
 	)
 	require.NoError(t, err)
-	require.Equal(t, []string{"en-US,en;q=0.9"}, req.Header["accept-language"])
+	require.Equal(t, []string{"en-US"}, req.Header["accept-language"])
 
 	outBody := readUpstreamBodyForTest(t, req)
 	outBeta := getHeaderRaw(req.Header, "anthropic-beta")
