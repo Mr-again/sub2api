@@ -507,6 +507,7 @@ func applyClaudeOAuthHeaderDefaults(req *http.Request) {
 	if req == nil {
 		return
 	}
+	setHeaderRaw(req.Header, "accept-language", "en-US,en;q=0.9")
 	if getHeaderRaw(req.Header, "Accept") == "" {
 		setHeaderRaw(req.Header, "Accept", "application/json")
 	}
