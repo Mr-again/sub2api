@@ -759,3 +759,17 @@ func (h *DashboardHandler) GetUserBreakdown(c *gin.Context) {
 		"end_date":   endTime.Add(-24 * time.Hour).Format("2006-01-02"),
 	})
 }
+
+func (h *DashboardHandler) ModelCosts(c *gin.Context) {
+	days, err := strconv.Atoi(c.DefaultQuery("days", "7"))
+	if err != nil || (days != 1 && days != 7 && days != 30) {
+		response.BadRequest(c, "Expected 1, 7 or 30 days")
+		return
+	}
+	result, err := h.dashboardService.ModelCostInputs(c.Request.Context(), days)
+	if err != nil {
+		response.InternalError(c, "Quota analysis unavailable")
+		return
+	}
+	response.Success(c, result)
+}

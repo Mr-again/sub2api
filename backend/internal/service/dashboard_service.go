@@ -431,3 +431,15 @@ func (s *DashboardService) GetBatchAPIKeyUsageStats(ctx context.Context, apiKeyI
 	}
 	return stats, nil
 }
+
+// ModelCostInputs returns admin-only aggregates so changing the account selection
+// can refit the model without sending individual requests to the browser.
+func (s *DashboardService) ModelCostInputs(ctx context.Context, days int) (json.RawMessage, error) {
+	repo, ok := s.usageRepo.(interface {
+		ModelCostInputs(context.Context, int) (json.RawMessage, error)
+	})
+	if !ok {
+		return nil, errors.New("quota analysis unavailable")
+	}
+	return repo.ModelCostInputs(ctx, days)
+}

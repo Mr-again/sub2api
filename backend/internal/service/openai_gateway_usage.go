@@ -1272,7 +1272,7 @@ func buildCodexUsageExtraUpdates(snapshot *OpenAICodexUsageSnapshot, fallbackNow
 // ⚠️ 调用方必须排除 spark 影子账号(account.IsShadow()):影子的 codex_* 仅由 QueryUsage
 // (/wham/usage bengalfox 道)更新,不能被全局头口径污染(外审第7轮 P1)。本函数仅持 accountID,
 // 无法在此自检影子,故守卫前置到各调用点。
-func (s *OpenAIGatewayService) updateCodexUsageSnapshot(ctx context.Context, accountID int64, snapshot *OpenAICodexUsageSnapshot) {
+func (s *OpenAIGatewayService) updateCodexUsageSnapshot(ctx context.Context, accountID int64, snapshot *OpenAICodexUsageSnapshot, upstreamID string) {
 	if snapshot == nil {
 		return
 	}
@@ -1284,6 +1284,14 @@ func (s *OpenAIGatewayService) updateCodexUsageSnapshot(ctx context.Context, acc
 	updates := buildCodexUsageExtraUpdates(snapshot, now)
 	if len(updates) == 0 {
 		return
+	}
+	// Record individual observations before throttling the mutable account cache.
+	if recorder, ok := s.accountRepo.(quotaRecorder); ok {
+		if used, ok := updates["codex_7d_used_percent"].(float64); ok {
+			if reset, ok := updates["codex_7d_reset_at"].(string); ok {
+				recordQuota(recorder, accountID, now, used, reset, resolveUsageBillingRequestID(ctx, upstreamID))
+			}
+		}
 	}
 	if !s.getCodexSnapshotThrottle().Allow(accountID, now) {
 		return
@@ -1303,7 +1311,7 @@ func (s *OpenAIGatewayService) UpdateCodexUsageSnapshotFromHeaders(ctx context.C
 		return
 	}
 	if snapshot := ParseCodexRateLimitHeaders(headers); snapshot != nil {
-		s.updateCodexUsageSnapshot(ctx, accountID, snapshot)
+		s.updateCodexUsageSnapshot(ctx, accountID, snapshot, headers.Get("X-Request-Id"))
 	}
 }
 
@@ -1316,4 +1324,27 @@ func cloneImageSizeBreakdown(input map[string]int) map[string]int {
 		output[key] = value
 	}
 	return output
+}
+
+type quotaRecorder interface {
+	RecordQuota(context.Context, int64, time.Time, float64, string, string) error
+}
+
+// Bound outstanding inserts independently of gateway and billing work.
+var quotaSlots = make(chan struct{}, 4)
+
+func recordQuota(r quotaRecorder, id int64, at time.Time, used float64, reset, request string) {
+	select {
+	case quotaSlots <- struct{}{}:
+		go func() {
+			defer func() { <-quotaSlots }()
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			if err := r.RecordQuota(ctx, id, at, used, reset, request); err != nil {
+				logger.LegacyPrintf("quota", "observation failed account=%d: %v", id, err)
+			}
+		}()
+	default:
+		logger.LegacyPrintf("quota", "observation busy account=%d", id)
+	}
 }

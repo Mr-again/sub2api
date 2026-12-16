@@ -408,7 +408,7 @@ func TestOpenAIGatewayService_UpdateCodexUsageSnapshot_ExhaustedSnapshotDoesNotS
 		SecondaryResetAfterSeconds: ptrIntWS(1200),
 		SecondaryWindowMinutes:     ptrIntWS(300),
 	}
-	svc.updateCodexUsageSnapshot(context.Background(), 601, snapshot)
+	svc.updateCodexUsageSnapshot(context.Background(), 601, snapshot, "")
 
 	select {
 	case updates := <-repo.updateExtraCh:
@@ -438,7 +438,7 @@ func TestOpenAIGatewayService_UpdateCodexUsageSnapshot_NonExhaustedSnapshotDoesN
 		SecondaryResetAfterSeconds: ptrIntWS(1200),
 		SecondaryWindowMinutes:     ptrIntWS(300),
 	}
-	svc.updateCodexUsageSnapshot(context.Background(), 602, snapshot)
+	svc.updateCodexUsageSnapshot(context.Background(), 602, snapshot, "")
 
 	select {
 	case <-repo.updateExtraCh:
@@ -470,8 +470,8 @@ func TestOpenAIGatewayService_UpdateCodexUsageSnapshot_ThrottlesExtraWrites(t *t
 		SecondaryWindowMinutes:     ptrIntWS(300),
 	}
 
-	svc.updateCodexUsageSnapshot(context.Background(), 777, snapshot)
-	svc.updateCodexUsageSnapshot(context.Background(), 777, snapshot)
+	svc.updateCodexUsageSnapshot(context.Background(), 777, snapshot, "")
+	svc.updateCodexUsageSnapshot(context.Background(), 777, snapshot, "")
 
 	select {
 	case <-repo.updateExtraCh:
@@ -578,4 +578,33 @@ func TestOpenAIWSRateLimitFailoverError_OAuthKeepsSameAccountDeadline(t *testing
 	require.False(t, apiKeyErr.RetryableOnSameAccount)
 	require.True(t, apiKeyErr.SameAccountRetryDeadline.IsZero())
 	require.Zero(t, apiKeyErr.SameAccountRetryDelay)
+}
+
+type observationRepo struct {
+	*openAICodexSnapshotAsyncRepo
+	requests chan string
+}
+
+func (r *observationRepo) RecordQuota(_ context.Context, _ int64, _ time.Time, used float64, reset, id string) error {
+	if used == 32 && reset != "" {
+		r.requests <- id
+	}
+	return nil
+}
+
+func TestWeeklyObservationsBeforeThrottle(t *testing.T) {
+	repo := &observationRepo{&openAICodexSnapshotAsyncRepo{updateExtraCh: make(chan map[string]any, 2)}, make(chan string, 2)}
+	svc := &OpenAIGatewayService{accountRepo: repo, codexSnapshotThrottle: newAccountWriteThrottle(time.Hour)}
+	for _, id := range []string{"one", "two"} {
+		svc.UpdateCodexUsageSnapshotFromHeaders(context.Background(), 777, http.Header{
+			"X-Request-Id": {id}, "X-Codex-Secondary-Used-Percent": {"32"},
+			"X-Codex-Secondary-Reset-After-Seconds": {"3600"}, "X-Codex-Secondary-Window-Minutes": {"10080"},
+		})
+		select {
+		case got := <-repo.requests:
+			require.Equal(t, id, got)
+		case <-time.After(2 * time.Second):
+			t.Fatal("missing header observation")
+		}
+	}
 }

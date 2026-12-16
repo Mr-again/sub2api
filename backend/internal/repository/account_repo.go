@@ -4259,3 +4259,10 @@ func (r *accountRepository) ListShadowsByParent(ctx context.Context, parentID in
 	}
 	return out, nil
 }
+
+func (r *accountRepository) RecordQuota(ctx context.Context, id int64, at time.Time, used float64, reset, request string) error {
+	_, err := r.sql.ExecContext(ctx, `INSERT INTO codex_quota_observations
+        (account_id, observed_at, used_pct, resets_at, source, request_id)
+        VALUES ($1,$2,$3,$4,'header',$5)`, id, at, used, reset, request)
+	return err
+}
