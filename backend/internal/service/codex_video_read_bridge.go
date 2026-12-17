@@ -845,7 +845,7 @@ func (s *OpenAIGatewayService) forwardOpenAICodexVideoRead(
 
 		if account.UsesOpenAICodexProtocol() && !account.IsShadow() {
 			if snapshot := ParseCodexRateLimitHeaders(resp.Header); snapshot != nil {
-				s.updateCodexUsageSnapshot(turnReqCtx, account.ID, snapshot)
+				s.updateCodexUsageSnapshot(turnReqCtx, account.ID, snapshot, resp.Header.Get("X-Request-Id"))
 			}
 		}
 
