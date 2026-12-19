@@ -60,10 +60,12 @@ func (s *OpsService) GetEgress(ctx context.Context, f *OpsDashboardFilter, dim, 
 type egressContextKey struct{}
 type egressContext struct {
 	sync.Mutex
-	store    EgressStore
-	route    EgressMetric
-	lastIP   string
-	observed int64
+	store      EgressStore
+	route      EgressMetric
+	httpStatus int
+	stage      string
+	lastIP     string
+	observed   int64
 }
 
 func (s *OpsService) WithEgress(ctx context.Context) context.Context {
@@ -88,6 +90,8 @@ func SelectEgress(ctx context.Context, a *Account, group int64, model string) {
 	if id != nil {
 		e.route.ProxyID = *id
 	}
+	e.httpStatus = 0
+	e.stage = ""
 	e.lastIP = ""
 	e.observed = 0
 }
@@ -124,7 +128,12 @@ func attachEgress(ctx context.Context, ev *OpsUpstreamErrorEvent) {
 	if e := egressFrom(ctx); e != nil {
 		e.Lock()
 		defer e.Unlock()
-		if ev.AccountID == e.route.AccountID && e.lastIP != "" {
+		if ev.AccountID != e.route.AccountID || ev.Stage == "account_auth" {
+			return
+		}
+		ev.ObservedHTTPStatus = e.httpStatus
+		ev.HTTPStage = e.stage
+		if e.lastIP != "" {
 			ev.EgressIP = e.lastIP
 			ev.EgressObserved = e.observed
 			ev.EgressSource = "probe"

@@ -4932,6 +4932,7 @@ func buildCyberPolicyOpsErrorEntry(meta cyberPolicyOpsErrorMeta, mark *service.C
 		ErrorType:         "cyber_policy",
 		Severity:          "P3",
 		StatusCode:        mark.UpstreamStatus,
+		GatewayHTTPStatus: mark.UpstreamStatus, UpstreamStatusCode: &mark.UpstreamStatus, FailureStage: "http",
 		IsBusinessLimited: true,
 		ErrorMessage:      "cyber_policy: " + mark.Message,
 		// 原始 body 直接入队；ops service 落库前统一走 sanitizeErrorBodyForStorage 脱敏与截断。
@@ -4978,6 +4979,7 @@ func buildCyberSessionBlockedOpsEntry(meta cyberPolicyOpsErrorMeta) *service.Ops
 		APIKeyPrefix:      meta.APIKeyPrefix,
 		ErrorPhase:        "request",
 		ErrorType:         "cyber_policy_session_blocked",
+		GatewayHTTPStatus: http.StatusForbidden, FailureStage: "request",
 		Severity:          "P3",
 		StatusCode:        http.StatusForbidden,
 		IsBusinessLimited: true,

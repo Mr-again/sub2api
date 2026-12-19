@@ -200,6 +200,7 @@ func (h *OpsHandler) GetErrorLogs(c *gin.Context) {
 		}
 		filter.StatusCodes = out
 	}
+	filter.StatusCodesOther = c.Query("status_codes_other") == "1"
 
 	applyOpsErrorSortParams(c, filter)
 
@@ -313,6 +314,7 @@ func (h *OpsHandler) ListRequestErrors(c *gin.Context) {
 		}
 		filter.StatusCodes = out
 	}
+	filter.StatusCodesOther = c.Query("status_codes_other") == "1"
 
 	applyOpsErrorSortParams(c, filter)
 
@@ -528,6 +530,7 @@ func (h *OpsHandler) ListUpstreamErrors(c *gin.Context) {
 		}
 		filter.StatusCodes = out
 	}
+	filter.StatusCodesOther = c.Query("status_codes_other") == "1"
 
 	applyOpsErrorSortParams(c, filter)
 

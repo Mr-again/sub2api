@@ -336,8 +336,7 @@ func TestOpsClassificationTreatsCredentialFailureAsAuthNotInference(t *testing.T
 
 	entry := &service.OpsInsertErrorLogInput{}
 	applyOpsUpstreamFieldsFromContext(c, entry)
-	require.NotNil(t, entry.UpstreamStatusCode)
-	require.Zero(t, *entry.UpstreamStatusCode)
+	require.Nil(t, entry.UpstreamStatusCode)
 	require.NotNil(t, entry.UpstreamErrorMessage)
 	require.Equal(t, "Grok OAuth credentials require account action", *entry.UpstreamErrorMessage)
 	require.Nil(t, entry.UpstreamErrorDetail)

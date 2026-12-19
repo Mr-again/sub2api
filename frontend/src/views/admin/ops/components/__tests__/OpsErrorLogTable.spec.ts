@@ -122,3 +122,17 @@ describe('OpsErrorLogTable i18n keys exist in the errorLog namespace', () => {
     })
   }
 })
+
+describe('HTTP status attribution', () => {
+  it('does not repeat a gateway 502 as the upstream response on DNS failure', () => {
+    const wrapper = mountTable({ status_code: 502, gateway_http_status: 502, upstream_status_code: null, failure_stage: 'dns' })
+    expect(wrapper.text()).toContain('admin.ops.httpStatus.dns')
+    expect(wrapper.text()).toContain('admin.ops.httpStatus.upstream—')
+    expect(wrapper.text().match(/502/g)).toHaveLength(1)
+  })
+  it('separates an inferred rate limit from successful HTTP headers', () => {
+    const wrapper = mountTable({ status_code: 200, gateway_http_status: 200, upstream_status_code: 200, inferred_status_code: 429, failure_stage: 'stream' })
+    expect(wrapper.text()).toContain('admin.ops.httpStatus.upstream200')
+    expect(wrapper.text()).toContain('admin.ops.httpStatus.inferred429')
+  })
+})

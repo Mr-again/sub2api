@@ -342,7 +342,8 @@ func TestOpsErrorLoggerMiddleware_RecordsRecoveredUpstreamTelemetryOutsideFailur
 	router.POST("/v1/responses", func(c *gin.Context) {
 		c.Set(service.OpsUpstreamErrorsKey, []*service.OpsUpstreamErrorEvent{{
 			UpstreamStatusCode: http.StatusTooManyRequests,
-			Message:            "earlier attempt was rate limited",
+			ObservedHTTPStatus: 429, HTTPStage: "http",
+			Message: "earlier attempt was rate limited",
 		}})
 		c.JSON(http.StatusOK, gin.H{"status": "completed"})
 	})
@@ -559,8 +560,9 @@ func TestOpsErrorLoggerMiddleware_StreamFailureUsesTerminalErrorOverAttemptConte
 	job := <-opsErrorLogQueue
 	require.Equal(t, http.StatusBadRequest, job.entry.StatusCode)
 	require.Equal(t, "invalid_request_error", job.entry.ErrorType)
-	require.NotNil(t, job.entry.UpstreamStatusCode)
-	require.Equal(t, http.StatusBadRequest, *job.entry.UpstreamStatusCode)
+	require.Nil(t, job.entry.UpstreamStatusCode)
+	require.Equal(t, http.StatusOK, job.entry.GatewayHTTPStatus)
+	require.Equal(t, http.StatusBadRequest, job.entry.InferredStatusCode)
 	require.NotNil(t, job.entry.UpstreamErrorMessage)
 	require.Equal(t, "input exceeds the context window", *job.entry.UpstreamErrorMessage)
 }
@@ -2140,8 +2142,9 @@ func TestOpsErrorLoggerMiddleware_UpstreamInBandFailureStillSingleRow(t *testing
 	require.Equal(t, "provider", job.entry.ErrorOwner)
 	require.Equal(t, http.StatusTooManyRequests, job.entry.StatusCode)
 	require.True(t, job.entry.Stream)
-	require.NotNil(t, job.entry.UpstreamStatusCode)
-	require.Equal(t, http.StatusTooManyRequests, *job.entry.UpstreamStatusCode)
+	require.Nil(t, job.entry.UpstreamStatusCode)
+	require.Equal(t, http.StatusOK, job.entry.GatewayHTTPStatus)
+	require.Equal(t, http.StatusTooManyRequests, job.entry.InferredStatusCode)
 }
 
 // Gemini 带内信号登记使用的错误类型必须都在 ops 白名单里，否则会被归一化成 api_error。
@@ -2208,7 +2211,7 @@ func TestOpsErrorLoggerMiddleware_RecordsClientClosedAfterUpstreamFailure(t *tes
 
 	serveClientClosedRequest(t, ops, func(c *gin.Context) {
 		c.Set(service.OpsUpstreamErrorsKey, []*service.OpsUpstreamErrorEvent{{
-			AccountID: 7, UpstreamStatusCode: 524, Kind: "failover", Message: "upstream timeout",
+			AccountID: 7, ObservedHTTPStatus: 524, HTTPStage: "http", UpstreamStatusCode: 524, Kind: "failover", Message: "upstream timeout",
 		}})
 	})
 

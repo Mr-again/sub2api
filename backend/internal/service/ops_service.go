@@ -497,8 +497,7 @@ func (s *OpsService) prepareErrorLogInput(ctx context.Context, entry *OpsInsertE
 			entry.ErrorPhase = string(GatewayFailureStageAccountAuth)
 			entry.ErrorOwner = "provider"
 			entry.ErrorSource = "gateway"
-			code := 0
-			entry.UpstreamStatusCode = &code
+			entry.UpstreamStatusCode = nil
 			entry.UpstreamErrorMessage = nil
 			if message := strings.TrimSpace(last.Message); message != "" {
 				entry.UpstreamErrorMessage = &message
@@ -518,7 +517,7 @@ func (s *OpsService) prepareErrorLogInput(ctx context.Context, entry *OpsInsertE
 	}
 
 	// Sanitize upstream error context if provided by gateway services.
-	if entry.UpstreamStatusCode != nil && *entry.UpstreamStatusCode <= 0 && entry.ErrorPhase != string(GatewayFailureStageAccountAuth) {
+	if entry.UpstreamStatusCode != nil && (*entry.UpstreamStatusCode < 100 || *entry.UpstreamStatusCode > 599 || entry.ErrorPhase == string(GatewayFailureStageAccountAuth)) {
 		entry.UpstreamStatusCode = nil
 	}
 	if entry.UpstreamErrorMessage != nil {
@@ -585,6 +584,12 @@ func sanitizeOpsUpstreamErrors(entry *OpsInsertErrorLogInput) error {
 	sanitized := make([]*OpsUpstreamErrorEvent, 0, len(events))
 	for i, ev := range events {
 		out := *ev
+		if entry.FailureStage != "" {
+			if out.UpstreamStatusCode >= 400 && out.UpstreamStatusCode != out.ObservedHTTPStatus {
+				out.InferredStatus = out.UpstreamStatusCode
+			}
+			out.UpstreamStatusCode = out.ObservedHTTPStatus
+		}
 		normalizeOpsUpstreamProxyAttribution(&out)
 		// Only boundOpsUpstreamErrors may stamp this; never trust caller input.
 		out.DroppedEarlierAttempts = 0
@@ -627,7 +632,7 @@ func sanitizeOpsUpstreamErrors(entry *OpsInsertErrorLogInput) error {
 		// Drop fully-empty events (can happen if only status code was known).
 		// Judged on the original detail so an older attempt whose detail is
 		// cleared by the body window below is still retained.
-		if out.UpstreamStatusCode == 0 && out.Message == "" && detail == "" {
+		if out.UpstreamStatusCode == 0 && out.InferredStatus == 0 && out.Message == "" && detail == "" {
 			continue
 		}
 		if keepBody && detail != "" {

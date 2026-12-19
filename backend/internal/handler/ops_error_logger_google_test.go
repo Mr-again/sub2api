@@ -105,7 +105,7 @@ func TestOpsErrorLoggerMiddleware_RequestScopedUpstreamErrorClassifiedAsClient(t
 	entry := recordGoogleFormatOpsError(t, func(c *gin.Context) {
 		service.SetOpsUpstreamError(c, http.StatusBadRequest, "Invalid resource state for cache content 8079767076522164224.", "")
 		c.Set(service.OpsUpstreamErrorsKey, []*service.OpsUpstreamErrorEvent{{
-			Platform: service.PlatformGemini, AccountID: 173, UpstreamStatusCode: http.StatusBadRequest, Kind: "http_error",
+			Platform: service.PlatformGemini, AccountID: 173, ObservedHTTPStatus: 400, HTTPStage: "http", UpstreamStatusCode: http.StatusBadRequest, Kind: "http_error",
 			Message: "Invalid resource state for cache content 8079767076522164224.",
 		}})
 		service.MarkOpsRequestScopedError(c, "permission_error")

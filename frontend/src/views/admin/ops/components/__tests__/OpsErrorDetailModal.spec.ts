@@ -49,6 +49,8 @@ describe('OpsErrorDetailModal', () => {
       error_source: 'gateway',
       severity: 'P1',
       status_code: 502,
+      gateway_http_status: 502,
+      failure_stage: 'http',
       upstream_status_code: 429,
       platform: 'openai',
       model: 'gpt-5.6',
@@ -76,7 +78,9 @@ describe('OpsErrorDetailModal', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('provider rate limit exhausted')
-    expect(wrapper.text()).toContain('admin.ops.errorDetail.upstreamStatus')
+    expect(wrapper.text()).toContain('admin.ops.httpStatus.gateway')
+    expect(wrapper.text()).toContain('502')
+    expect(wrapper.text()).toContain('admin.ops.httpStatus.upstream')
     expect(wrapper.text()).toContain('429')
     expect(wrapper.findAll('pre')).toHaveLength(2)
     expect(wrapper.text()).not.toContain('admin.ops.errorDetail.payloads.upstream_detail')

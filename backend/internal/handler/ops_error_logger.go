@@ -1291,10 +1291,6 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 			if message := strings.TrimSpace(parsed.Message); message != "" {
 				entry.UpstreamErrorMessage = &message
 			}
-			if status >= 400 {
-				finalStatus := status
-				entry.UpstreamStatusCode = &finalStatus
-			}
 		}
 		suppressOpsUpstreamAttributionForLocalModelConfiguration(c, entry)
 
@@ -1320,6 +1316,7 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 			entry.ClientIP = &clientIP
 		}
 
+		service.FinalizeOpsHTTP(c.Request.Context(), entry, c.Writer.Status(), status, parsed.StreamFailure, false)
 		enqueueOpsErrorLog(ops, entry)
 	}
 }
@@ -1436,6 +1433,7 @@ func logOpsRecoveredUpstream(c *gin.Context, ops *service.OpsService, finalStatu
 		entry.ClientIP = &clientIP
 	}
 	applyOpsLatencyFieldsFromContext(c, entry)
+	service.FinalizeOpsHTTP(c.Request.Context(), entry, finalStatus, 0, false, true)
 	enqueueOpsErrorLog(ops, entry)
 }
 
@@ -1625,6 +1623,7 @@ func logOpsStreamErrorValue(c *gin.Context, ops *service.OpsService, wireStatus 
 		entry.ClientIP = &clientIP
 	}
 
+	service.FinalizeOpsHTTP(c.Request.Context(), entry, wireStatus, streamErr.IntendedStatus, true, false)
 	enqueueOpsErrorLog(ops, entry)
 }
 
@@ -1716,7 +1715,7 @@ func applyOpsLatencyFieldsFromContext(c *gin.Context, entry *service.OpsInsertEr
 }
 
 // applyOpsUpstreamFieldsFromContext captures attempt-level upstream context.
-// A final account_auth event owns the top-level status and forces it to zero;
+// A final account_auth event has no inference HTTP status;
 // prior inference statuses remain available in UpstreamErrors.
 func applyOpsUpstreamFieldsFromContext(c *gin.Context, entry *service.OpsInsertErrorLogInput) {
 	if c == nil || entry == nil {
@@ -1773,10 +1772,7 @@ func applyOpsUpstreamErrorEvents(entry *service.OpsInsertErrorLogInput, events [
 	entry.UpstreamStatusCode = nil
 	entry.UpstreamErrorMessage = nil
 	entry.UpstreamErrorDetail = nil
-	if last.Stage == string(service.GatewayFailureStageAccountAuth) {
-		code := 0
-		entry.UpstreamStatusCode = &code
-	} else if last.UpstreamStatusCode > 0 {
+	if last.Stage != string(service.GatewayFailureStageAccountAuth) && last.UpstreamStatusCode > 0 {
 		code := last.UpstreamStatusCode
 		entry.UpstreamStatusCode = &code
 	}

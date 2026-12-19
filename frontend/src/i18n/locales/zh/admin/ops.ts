@@ -347,6 +347,31 @@ export default {
         searchPlaceholder: '搜索 request_id / client_request_id / message'
       },
       // Error Detail Modal
+      httpStatus: {
+        prepare: '请求准备',
+        gateway: "网关 HTTP",
+        upstream: "上游 HTTP",
+        stage: "失败阶段",
+        inferred: "推断码",
+        legacy: "旧记录码",
+        unverified: "历史上游码（未核实）",
+        account_auth: "账号凭证",
+        dns: "DNS 解析",
+        tls: "TLS 握手",
+        network: "网络连接",
+        timeout: "请求超时",
+        proxy: "代理连接",
+        http: "上游响应",
+        stream: "流式传输",
+        request: "请求校验",
+        auth: "身份认证",
+        routing: "路由调度",
+        billing: "计费校验",
+        concurrency: "并发限制",
+        internal: "网关内部",
+        unknown: "阶段未知",
+        provider: "上游处理"
+      },
       errorDetail: {
         title: '错误详情',
         titleWithId: '错误 #{id}',

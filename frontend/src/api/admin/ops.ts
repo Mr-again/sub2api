@@ -903,6 +903,11 @@ export interface OpsSystemLogSinkHealth {
 }
 
 export interface OpsErrorLog {
+  upstream_status_code?: number | null
+  gateway_http_status?: number | null
+  inferred_status_code?: number | null
+  failure_stage?: string
+  legacy_upstream_code?: number | null
   id: number
   created_at: string
 
@@ -954,7 +959,6 @@ export interface OpsErrorDetail extends OpsErrorLog {
   error_body: string
 
   // Upstream context (optional; enriched by gateway services)
-  upstream_status_code?: number | null
   upstream_error_message?: string
   upstream_error_detail?: string
   upstream_errors?: string

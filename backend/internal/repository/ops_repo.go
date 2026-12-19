@@ -56,9 +56,9 @@ INSERT INTO ops_error_logs (
   response_latency_ms,
   time_to_first_token_ms,
   created_at,
-  api_key_prefix
+  api_key_prefix,gateway_http_status,inferred_status_code,failure_stage
 ) VALUES (
-  $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38
+  $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41
 )`
 
 func NewOpsRepository(db *sql.DB) service.OpsRepository {
@@ -157,7 +157,7 @@ func opsInsertErrorLogArgs(input *service.OpsInsertErrorLogInput) []any {
 		opsNullString(input.ErrorBody),
 		opsNullString(input.ErrorSource),
 		opsNullString(input.ErrorOwner),
-		opsNullableIntPointer(input.UpstreamStatusCode),
+		opsNullInt(input.UpstreamStatusCode),
 		opsNullString(input.UpstreamErrorMessage),
 		opsNullString(input.UpstreamErrorDetail),
 		opsNullString(input.UpstreamErrorsJSON),
@@ -168,7 +168,19 @@ func opsInsertErrorLogArgs(input *service.OpsInsertErrorLogInput) []any {
 		opsNullInt64(input.TimeToFirstTokenMs),
 		input.CreatedAt,
 		opsNullString(input.APIKeyPrefix),
+		opsNullInt(input.GatewayHTTPStatus), opsNullInt(input.InferredStatusCode), opsNullString(input.FailureStage),
 	}
+}
+
+// Legacy rows may contain translated or inferred values. Only the new
+// recording path sets failure_stage after observing the transport.
+const observedUpstreamSQL = "(CASE WHEN e.failure_stage IS NOT NULL AND e.upstream_status_code BETWEEN 100 AND 599 THEN e.upstream_status_code END)"
+
+func opsStatusColumn(filter *service.OpsErrorLogFilter) string {
+	if filter != nil && filter.IncludeRecoveredUpstream {
+		return observedUpstreamSQL
+	}
+	return "COALESCE(e.gateway_http_status,e.status_code)"
 }
 
 // opsErrorLogsOrderBy builds the ORDER BY clause from a whitelist, mirroring
@@ -187,10 +199,7 @@ func opsErrorLogsOrderBy(filter *service.OpsErrorLogFilter) string {
 	case "model":
 		column = "COALESCE(NULLIF(TRIM(e.requested_model), ''), e.model)"
 	case "status_code":
-		// 与展示列/过滤保持同义:列表展示 COALESCE(upstream_status_code, status_code, 0),
-		// status_code 过滤也用同一表达式,故排序必须一致——否则 recovered upstream 行
-		//（status_code<400 但展示上游 5xx）排序键与显示值/分页切分不符。
-		column = "COALESCE(e.upstream_status_code, e.status_code, 0)"
+		column = opsStatusColumn(filter)
 	default:
 		column = "e.created_at"
 	}
@@ -241,7 +250,7 @@ SELECT
   COALESCE(e.error_owner, ''),
   COALESCE(e.error_source, ''),
   e.severity,
-  COALESCE(e.upstream_status_code, e.status_code, 0),
+  COALESCE(e.gateway_http_status,e.status_code,0),
   COALESCE(e.platform, ''),
   COALESCE(e.model, ''),
   COALESCE(e.resolved, false),
@@ -268,7 +277,9 @@ SELECT
   COALESCE(e.user_agent, ''),
   e.request_type,
   COALESCE(ak.name, ''),
-  ak.deleted_at
+  ak.deleted_at,
+  ` + observedUpstreamSQL + `,e.gateway_http_status,e.inferred_status_code,COALESCE(e.failure_stage,''),
+  CASE WHEN e.failure_stage IS NULL THEN NULLIF(e.upstream_status_code,0) END
 FROM ops_error_logs e
 LEFT JOIN accounts a ON e.account_id = a.id
 LEFT JOIN groups g ON e.group_id = g.id
@@ -339,6 +350,7 @@ LIMIT $` + itoa(len(args)+1) + ` OFFSET $` + itoa(len(args)+2)
 			&requestType,
 			&apiKeyName,
 			&apiKeyDeletedAt,
+			&item.UpstreamStatusCode, &item.GatewayHTTPStatus, &item.InferredStatusCode, &item.FailureStage, &item.LegacyUpstreamCode,
 		); err != nil {
 			return nil, err
 		}
@@ -412,7 +424,7 @@ SELECT
   COALESCE(e.error_owner, ''),
   COALESCE(e.error_source, ''),
   e.severity,
-  COALESCE(e.upstream_status_code, e.status_code, 0),
+  COALESCE(e.gateway_http_status,e.status_code,0),
   COALESCE(e.platform, ''),
   COALESCE(e.model, ''),
   COALESCE(e.resolved, false),
@@ -422,7 +434,7 @@ SELECT
   COALESCE(e.request_id, ''),
   COALESCE(e.error_message, ''),
   COALESCE(e.error_body, ''),
-  e.upstream_status_code,
+  ` + observedUpstreamSQL + `,
   COALESCE(e.upstream_error_message, ''),
   COALESCE(e.upstream_error_detail, ''),
   COALESCE(e.upstream_errors::text, ''),
@@ -450,7 +462,9 @@ SELECT
   e.time_to_first_token_ms,
   COALESCE(e.api_key_prefix, ''),
   COALESCE(ak.name, ''),
-  ak.deleted_at
+  ak.deleted_at,
+  e.gateway_http_status,e.inferred_status_code,COALESCE(e.failure_stage,''),
+  CASE WHEN e.failure_stage IS NULL THEN NULLIF(e.upstream_status_code,0) END
 FROM ops_error_logs e
 LEFT JOIN users u ON e.user_id = u.id
 LEFT JOIN accounts a ON e.account_id = a.id
@@ -525,6 +539,7 @@ LIMIT 1`
 		&out.APIKeyPrefix,
 		&detailAPIKeyName,
 		&detailAPIKeyDeletedAt,
+		&out.GatewayHTTPStatus, &out.InferredStatusCode, &out.FailureStage, &out.LegacyUpstreamCode,
 	)
 	if err != nil {
 		return nil, err
@@ -960,7 +975,7 @@ func buildOpsErrorLogsWhere(filter *service.OpsErrorLogFilter) (string, []any) {
 	}
 
 	if filter != nil && filter.Exclude429529 {
-		clauses = append(clauses, "COALESCE(e.upstream_status_code, e.status_code, 0) NOT IN (429,529)")
+		clauses = append(clauses, "COALESCE("+observedUpstreamSQL+",0) NOT IN (429,529)")
 	}
 	// View filter: errors vs excluded vs all.
 	// Excluded = business-limited errors (quota/concurrency/billing).
@@ -982,12 +997,12 @@ func buildOpsErrorLogsWhere(filter *service.OpsErrorLogFilter) (string, []any) {
 	}
 	if len(filter.StatusCodes) > 0 {
 		args = append(args, pq.Array(filter.StatusCodes))
-		clauses = append(clauses, "COALESCE(e.upstream_status_code, e.status_code, 0) = ANY($"+itoa(len(args))+")")
+		clauses = append(clauses, opsStatusColumn(filter)+" = ANY($"+itoa(len(args))+")")
 	} else if filter.StatusCodesOther {
 		// "Other" means: status codes not in the common list.
 		known := []int{400, 401, 403, 404, 409, 422, 429, 500, 502, 503, 504, 529}
 		args = append(args, pq.Array(known))
-		clauses = append(clauses, "NOT (COALESCE(e.upstream_status_code, e.status_code, 0) = ANY($"+itoa(len(args))+"))")
+		clauses = append(clauses, "NOT ("+opsStatusColumn(filter)+" = ANY($"+itoa(len(args))+"))")
 	}
 	// Exact correlation keys (preferred for request↔upstream linkage).
 	if rid := strings.TrimSpace(filter.RequestID); rid != "" {
@@ -1218,16 +1233,6 @@ func opsNullInt(v any) any {
 	default:
 		return sql.NullInt64{}
 	}
-}
-
-// opsNullableIntPointer distinguishes an absent value from an explicitly
-// observed zero. Credential-stage failures intentionally persist upstream
-// status 0 because no inference request was sent.
-func opsNullableIntPointer(v *int) any {
-	if v == nil {
-		return sql.NullInt64{}
-	}
-	return sql.NullInt64{Int64: int64(*v), Valid: true}
 }
 
 func opsNullInt16(v *int16) any {

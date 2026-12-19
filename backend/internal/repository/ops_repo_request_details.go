@@ -119,7 +119,7 @@ WITH combined AS (
     o.model AS model,
     o.duration_ms AS duration_ms,
     o.time_to_first_token_ms AS first_token_ms,
-    o.status_code AS status_code,
+    COALESCE(o.gateway_http_status,o.status_code) AS status_code,
     o.id AS error_id,
     o.error_phase AS phase,
     o.severity AS severity,

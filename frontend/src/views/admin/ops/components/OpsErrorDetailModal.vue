@@ -90,21 +90,27 @@
         </div>
 
         <div class="rounded-xl bg-gray-50 p-4 dark:bg-dark-900">
-          <div class="text-xs font-bold uppercase tracking-wider text-gray-400">{{ t('admin.ops.errorDetail.status') }}</div>
+          <div class="text-xs font-bold uppercase tracking-wider text-gray-400">{{ t(detail.gateway_http_status ? 'admin.ops.httpStatus.gateway' : 'admin.ops.httpStatus.legacy') }}</div>
           <div class="mt-1">
             <span :class="['inline-flex items-center rounded-lg px-2 py-1 text-xs font-black ring-1 ring-inset shadow-sm', statusClass]">
-              {{ detail.status_code }}
+              {{ detail.gateway_http_status || detail.status_code || '—' }}
             </span>
           </div>
         </div>
 
         <div class="rounded-xl bg-gray-50 p-4 dark:bg-dark-900">
-          <div class="text-xs font-bold uppercase tracking-wider text-gray-400">{{ t('admin.ops.errorDetail.upstreamStatus') }}</div>
+          <div class="text-xs font-bold uppercase tracking-wider text-gray-400">{{ t('admin.ops.httpStatus.upstream') }}</div>
           <div class="mt-1">
             <span :class="['inline-flex items-center rounded-lg px-2 py-1 text-xs font-black ring-1 ring-inset shadow-sm', upstreamStatusClass]">
-              {{ detail.upstream_status_code ?? '—' }}
+              {{ detail.upstream_status_code || '—' }}
             </span>
           </div>
+          <p v-if="detail.legacy_upstream_code" class="mt-2 text-xs text-gray-500">{{ t('admin.ops.httpStatus.unverified') }} · {{ detail.legacy_upstream_code }}</p>
+        </div>
+        <div v-if="detail.failure_stage" class="rounded-xl bg-gray-50 p-4 dark:bg-dark-900">
+          <div class="text-xs font-bold text-gray-400">{{ t('admin.ops.httpStatus.stage') }}</div>
+          <div class="mt-1 text-sm font-medium dark:text-white">{{ t('admin.ops.httpStatus.' + (detail.failure_stage === 'upstream' ? 'provider' : detail.failure_stage)) }}</div>
+          <p v-if="detail.inferred_status_code" class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.ops.httpStatus.inferred') }} · {{ detail.inferred_status_code }}</p>
         </div>
 
         <div class="rounded-xl bg-gray-50 p-4 dark:bg-dark-900">
@@ -213,7 +219,7 @@
               </div>
               <div class="flex items-center gap-2">
                 <div class="font-mono text-xs text-gray-500 dark:text-gray-400">
-                  {{ ev.status_code ?? '—' }}
+                  {{ ev.upstream_status_code || '—' }}
                 </div>
                 <button
                   type="button"
@@ -240,8 +246,8 @@
 
             <div class="mt-3 grid grid-cols-1 gap-2 text-xs text-gray-600 dark:text-gray-300 sm:grid-cols-2">
               <div>
-                <span class="text-gray-400">{{ t('admin.ops.errorDetail.upstreamEvent.status') }}:</span>
-                <span class="ml-1 font-mono">{{ ev.status_code ?? '—' }}</span>
+                <span class="text-gray-400">{{ t('admin.ops.httpStatus.upstream') }}:</span>
+                <span class="ml-1 font-mono">{{ ev.upstream_status_code || '—' }}</span>
               </div>
               <div>
                 <span class="text-gray-400">{{ t('admin.ops.errorDetail.upstreamEvent.requestId') }}:</span>

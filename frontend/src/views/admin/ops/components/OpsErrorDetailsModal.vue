@@ -49,7 +49,7 @@ const modalTitle = computed(() => {
 const statusCodeSelectOptions = computed(() => {
   const codes = [400, 401, 403, 404, 409, 422, 429, 500, 502, 503, 504, 529]
   return [
-    { value: null, label: t('common.all') },
+    { value: null, label: t(props.errorType === 'upstream' ? 'admin.ops.httpStatus.upstream' : 'admin.ops.httpStatus.gateway') + ' · ' + t('common.all') },
     ...(props.errorType === 'upstream' ? [{ value: 'nonLimit', label: t('admin.ops.upstreamExcl429529') }] : []),
     ...codes.map((c) => ({ value: c, label: String(c) })),
     { value: 'other', label: t('admin.ops.errorDetails.statusCodeOther') || 'Other' }

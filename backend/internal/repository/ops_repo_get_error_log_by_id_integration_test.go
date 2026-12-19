@@ -57,6 +57,5 @@ func TestGetErrorLogByID_APIKeyPrefixAndUpstreamStatus(t *testing.T) {
 
 	credentialFailure, err := repo.GetErrorLogByID(ctx, credentialFailureID)
 	require.NoError(t, err)
-	require.NotNil(t, credentialFailure.UpstreamStatusCode)
-	require.Zero(t, *credentialFailure.UpstreamStatusCode)
+	require.Nil(t, credentialFailure.UpstreamStatusCode)
 }

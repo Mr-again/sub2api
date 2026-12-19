@@ -454,9 +454,9 @@ SELECT
   COUNT(*) FILTER (WHERE COALESCE(status_code, 0) >= 400) AS error_total,
   COUNT(*) FILTER (WHERE COALESCE(status_code, 0) >= 400 AND is_business_limited) AS business_limited,
   COUNT(*) FILTER (WHERE COALESCE(status_code, 0) >= 400 AND NOT is_business_limited) AS error_sla,
-  COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND COALESCE(upstream_status_code, status_code, 0) NOT IN (429, 529)) AS upstream_excl,
-  COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND COALESCE(upstream_status_code, status_code, 0) = 429) AS upstream_429,
-  COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND COALESCE(upstream_status_code, status_code, 0) = 529) AS upstream_529
+  COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND (CASE WHEN failure_stage IS NOT NULL THEN COALESCE(upstream_status_code,0) ELSE 0 END) NOT IN (429, 529)) AS upstream_excl,
+  COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND (CASE WHEN failure_stage IS NOT NULL THEN COALESCE(upstream_status_code,0) ELSE 0 END) = 429) AS upstream_429,
+  COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND (CASE WHEN failure_stage IS NOT NULL THEN COALESCE(upstream_status_code,0) ELSE 0 END) = 529) AS upstream_529
 FROM ops_error_logs
 ` + where + `
 GROUP BY 1
@@ -562,7 +562,7 @@ func (r *opsRepository) GetErrorDistribution(ctx context.Context, filter *servic
 
 	q := `
 SELECT
-  COALESCE(upstream_status_code, status_code, 0) AS status_code,
+  COALESCE(gateway_http_status, status_code, 0) AS status_code,
   COUNT(*) AS total,
   COUNT(*) FILTER (WHERE NOT is_business_limited) AS sla,
   COUNT(*) FILTER (WHERE is_business_limited) AS business_limited

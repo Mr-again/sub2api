@@ -102,15 +102,22 @@
 
         <template #cell-category="{ row }">
           <span class="text-sm text-gray-900 dark:text-white">
-            {{ t('usage.errors.categories.' + mapErrorCategory(row.phase, row.type)) }}
+            {{ row.failure_stage ? t('admin.ops.httpStatus.' + (row.failure_stage === 'upstream' ? 'provider' : row.failure_stage)) : t('usage.errors.categories.' + mapErrorCategory(row.phase, row.type)) }}
           </span>
         </template>
 
         <template #cell-status="{ row }">
           <div class="flex items-center gap-1.5">
-            <span class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium" :class="getStatusClass(row.status_code)">
-              {{ row.status_code }}
-            </span>
+            <div class="grid grid-cols-[auto_auto] items-center gap-x-2 gap-y-1 whitespace-nowrap text-xs text-gray-500 dark:text-gray-400">
+              <span>{{ t(row.gateway_http_status ? 'admin.ops.httpStatus.gateway' : 'admin.ops.httpStatus.legacy') }}</span>
+              <span class="rounded px-1.5 text-center font-mono" :class="getStatusClass(row.status_code)">{{ row.gateway_http_status || row.status_code || '—' }}</span>
+              <span>{{ t('admin.ops.httpStatus.upstream') }}</span>
+              <span class="rounded px-1.5 text-center font-mono" :class="getStatusClass(row.upstream_status_code || 0)">{{ row.upstream_status_code || '—' }}</span>
+              <template v-if="row.inferred_status_code">
+                <span>{{ t('admin.ops.httpStatus.inferred') }}</span>
+                <span class="text-center font-mono">{{ row.inferred_status_code }}</span>
+              </template>
+            </div>
             <span
               v-if="row.severity"
               :class="['rounded px-1.5 py-0.5 text-[10px] font-medium', getSeverityClass(row.severity)]"
@@ -205,7 +212,7 @@ const allColumns = computed<Column[]>(() => [
   { key: 'endpoint', label: t('admin.ops.errorLog.endpoint') },
   { key: 'group', label: t('admin.ops.errorLog.group') },
   { key: 'type', label: t('admin.ops.errorLog.type') },
-  { key: 'category', label: t('usage.errors.category') },
+  { key: 'category', label: t('admin.ops.httpStatus.stage') },
   { key: 'status', label: t('admin.ops.errorLog.status'), sortable: true },
   { key: 'message', label: t('admin.ops.errorLog.message') },
   { key: 'created_at', label: t('admin.ops.errorLog.time'), sortable: true },
