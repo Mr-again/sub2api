@@ -473,6 +473,7 @@ func (h *OpsHandler) ListUpstreamErrors(c *gin.Context) {
 	filter.ErrorPhasesAny = []string{"upstream", "account_auth"}
 	// Provider-health list includes recovered inference and credential rows.
 	filter.IncludeRecoveredUpstream = true
+	filter.Exclude429529 = c.Query("exclude_429_529") == "1"
 	filter.Owner = "provider"
 	filter.Source = strings.TrimSpace(c.Query("error_source"))
 	filter.Query = strings.TrimSpace(c.Query("q"))

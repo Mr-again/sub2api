@@ -144,4 +144,27 @@ describe('Ops SLA-scoped error charts', () => {
     const requestErrorsButton = wrapper.findAll('button')[0]
     expect(requestErrorsButton.attributes('disabled')).toBeDefined()
   })
+  it.each([429, 529])('仅有上游 %s 也绘制五条趋势线', async (code) => {
+    const wrapper = mount(OpsErrorTrendChart, {
+      props: {
+        loading: false, timeRange: '1h',
+        throughput: [{ bucket_start: '2026-05-18T00:00:00Z', request_count: 10, token_consumed: 0, qps: 0, tps: 0 }],
+        points: [{
+          bucket_start: '2026-05-18T00:00:00Z',
+          error_count_total: 0, business_limited_count: 0, error_count_sla: 0,
+          upstream_error_count_excl_429_529: 0,
+          upstream_429_count: code === 429 ? 2 : 0,
+          upstream_529_count: code === 529 ? 2 : 0
+        }]
+      },
+      global: globalStubs
+    })
+    const chart = wrapper.findComponent({ name: 'LineChartStub' })
+    expect(chart.props('data').datasets).toHaveLength(5)
+    const i = code === 429 ? 2 : 3
+    expect(chart.props('data').datasets[i].data).toEqual([2])
+    await wrapper.findAll('button').at(-1)?.trigger('click')
+    expect(chart.props('data').datasets[i].data).toEqual([20])
+  })
+
 })

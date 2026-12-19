@@ -96,6 +96,20 @@ func (c *OpsMetricsCollector) Start() {
 			c.stopCh = make(chan struct{})
 		}
 		go c.run()
+		if store, ok := c.opsRepo.(EgressStore); ok {
+			go func() {
+				ticker := time.NewTicker(10 * time.Second)
+				defer ticker.Stop()
+				for {
+					select {
+					case <-ticker.C:
+						store.FlushEgress()
+					case <-c.stopCh:
+						return
+					}
+				}
+			}()
+		}
 	})
 }
 
@@ -106,6 +120,9 @@ func (c *OpsMetricsCollector) Stop() {
 	c.stopOnce.Do(func() {
 		if c.stopCh != nil {
 			close(c.stopCh)
+			if store, ok := c.opsRepo.(EgressStore); ok {
+				store.FlushEgress()
+			}
 		}
 	})
 }

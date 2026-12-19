@@ -464,6 +464,15 @@ func setOpsEndpointContext(c *gin.Context, upstreamModel string, requestType int
 	c.Set(opsRequestTypeKey, requestType)
 }
 
+func selectOpsRoute(c *gin.Context, a *service.Account) {
+	setOpsSelectedAccount(c, a.ID, a.Platform)
+	var group int64
+	if k := getOpsAPIKey(c); k != nil && k.GroupID != nil {
+		group = *k.GroupID
+	}
+	service.SelectEgress(c.Request.Context(), a, group, c.GetString(opsModelKey))
+}
+
 func setOpsSelectedAccount(c *gin.Context, accountID int64, platform ...string) {
 	if c == nil || accountID <= 0 {
 		return
@@ -1112,6 +1121,9 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 			releaseOpsCaptureWriter(w)
 		}()
 		c.Writer = w
+		if ops != nil {
+			c.Request = c.Request.WithContext(ops.WithEgress(c.Request.Context()))
+		}
 		c.Next()
 		w.finalizeCapture()
 

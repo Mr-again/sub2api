@@ -16,6 +16,8 @@ interface Props {
   groupId?: number | null
   errorType: 'request' | 'upstream'
   resumeState?: boolean
+  initialCode?: number | 'nonLimit'
+  initialExcluded?: boolean
 }
 
 const props = defineProps<Props>()
@@ -34,7 +36,7 @@ const page = ref(1)
 const pageSize = ref(10)
 
 const q = ref('')
-const statusCode = ref<number | 'other' | null>(null)
+const statusCode = ref<number | 'other' | 'nonLimit' | null>(null)
 const phase = ref<string>('')
 const errorOwner = ref<string>('')
 const viewMode = ref<'errors' | 'excluded' | 'all'>('errors')
@@ -48,6 +50,7 @@ const statusCodeSelectOptions = computed(() => {
   const codes = [400, 401, 403, 404, 409, 422, 429, 500, 502, 503, 504, 529]
   return [
     { value: null, label: t('common.all') },
+    ...(props.errorType === 'upstream' ? [{ value: 'nonLimit', label: t('admin.ops.upstreamExcl429529') }] : []),
     ...codes.map((c) => ({ value: c, label: String(c) })),
     { value: 'other', label: t('admin.ops.errorDetails.statusCodeOther') || 'Other' }
   ]
@@ -129,7 +132,8 @@ async function fetchErrorLogs() {
     if (typeof props.groupId === 'number' && props.groupId > 0) params.group_id = props.groupId
 
     if (q.value.trim()) params.q = q.value.trim()
-    if (statusCode.value === 'other') params.status_codes_other = '1'
+    if (statusCode.value === 'nonLimit') params.exclude_429_529 = '1'
+    else if (statusCode.value === 'other') params.status_codes_other = '1'
     else if (typeof statusCode.value === 'number') params.status_codes = String(statusCode.value)
 
     const phaseVal = String(phase.value || '').trim()
@@ -155,10 +159,10 @@ async function fetchErrorLogs() {
 
   function resetFilters() {
     q.value = ''
-    statusCode.value = null
+    statusCode.value = props.initialCode ?? null
     phase.value = props.errorType === 'upstream' ? 'upstream' : ''
     errorOwner.value = ''
-    viewMode.value = 'errors'
+    viewMode.value = props.initialExcluded ? 'excluded' : 'errors'
     page.value = 1
     fetchErrorLogs()
   }

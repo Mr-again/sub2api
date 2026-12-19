@@ -13,7 +13,8 @@ import (
 )
 
 type opsRepository struct {
-	db *sql.DB
+	egress egressBuffer
+	db     *sql.DB
 }
 
 const insertOpsErrorLogSQL = `
@@ -958,6 +959,9 @@ func buildOpsErrorLogsWhere(filter *service.OpsErrorLogFilter) (string, []any) {
 		clauses = append(clauses, "COALESCE(e.resolved,false) = $"+itoa(len(args)))
 	}
 
+	if filter != nil && filter.Exclude429529 {
+		clauses = append(clauses, "COALESCE(e.upstream_status_code, e.status_code, 0) NOT IN (429,529)")
+	}
 	// View filter: errors vs excluded vs all.
 	// Excluded = business-limited errors (quota/concurrency/billing).
 	// Upstream 429/529 are included in errors view to match SLA calculation.

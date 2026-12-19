@@ -78,6 +78,8 @@
           @open-details="openErrorDetails('request')"
         />
         <OpsErrorTrendChart
+          :throughput="throughputTrend?.points"
+          @drill="drillTrend"
           :points="errorTrend?.points ?? []"
           :loading="loadingErrorTrend"
           :time-range="timeRange"
@@ -85,6 +87,13 @@
           @open-upstream-errors="openErrorDetails('upstream')"
         />
       </div>
+
+      <OpsEgressBoard
+        v-if="opsEnabled && !(loading && !hasLoadedOnce)"
+        :params="buildApiParams()"
+        :refresh="dashboardRefreshToken"
+        @open-log="openEgressLog"
+      />
 
       <!-- Row: Token Stats -->
       <div v-if="opsEnabled && showOpenAITokenStats && !(loading && !hasLoadedOnce)" class="grid grid-cols-1 gap-6">
@@ -117,9 +126,11 @@
 
         <OpsErrorDetailsModal
           :show="showErrorDetails"
-          :time-range="timeRange"
-          :custom-start-time="customStartTime"
-          :custom-end-time="customEndTime"
+          :initial-code="trendFilter.code"
+          :initial-excluded="trendFilter.excluded"
+          :time-range="trendFilter.start ? 'custom' : timeRange"
+          :custom-start-time="trendFilter.start || customStartTime"
+          :custom-end-time="trendFilter.end || customEndTime"
           :platform="platform"
           :group-id="groupId"
           :error-type="errorDetailsType"
@@ -168,6 +179,7 @@ import OpsConcurrencyCard from './components/OpsConcurrencyCard.vue'
 import OpsErrorDetailModal from './components/OpsErrorDetailModal.vue'
 import OpsErrorDistributionChart from './components/OpsErrorDistributionChart.vue'
 import OpsErrorDetailsModal from './components/OpsErrorDetailsModal.vue'
+import OpsEgressBoard from './components/OpsEgressBoard.vue'
 import OpsErrorTrendChart from './components/OpsErrorTrendChart.vue'
 import OpsLatencyChart from './components/OpsLatencyChart.vue'
 import OpsThroughputTrendChart from './components/OpsThroughputTrendChart.vue'
@@ -471,7 +483,21 @@ function handleOpenRequestDetails(preset?: OpsRequestDetailsPreset) {
   showRequestDetails.value = true
 }
 
+const trendFilter = ref<{ code?: number | 'nonLimit'; excluded?: boolean; start?: string; end?: string }>({})
+function openEgressLog(id: number) {
+  errorDetailsType.value = 'upstream'
+  openError(id)
+}
+function drillTrend(index: number, start?: string, end?: string) {
+  if (index === 2 && !start) {
+    document.getElementById('ops-egress')?.scrollIntoView({ behavior: 'smooth' })
+    return
+  }
+  openErrorDetails(index === 0 || index === 4 ? 'request' : 'upstream')
+  trendFilter.value = { code: index === 1 ? 'nonLimit' : index === 2 ? 429 : index === 3 ? 529 : undefined, excluded: index === 4, start, end }
+}
 function openErrorDetails(kind: 'request' | 'upstream') {
+  trendFilter.value = {}
   errorDetailsType.value = kind
   // Ensure only one modal visible at a time.
   showRequestDetails.value = false

@@ -196,7 +196,7 @@ func (h *GatewayHandler) SystemOne(c *gin.Context) {
 		}
 		account = latest
 		accountRelease = wrapReleaseOnDone(c.Request.Context(), accountRelease)
-		setOpsSelectedAccount(c, account.ID, account.Platform)
+		selectOpsRoute(c, account)
 		service.SetOpsUpstreamModel(c, model)
 
 		forwardStart := time.Now()
