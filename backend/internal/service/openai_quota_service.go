@@ -275,6 +275,7 @@ func (s *OpenAIQuotaService) CachePostResetSnapshot(ctx context.Context, account
 	if usage == nil {
 		return s.cacheResetCreditsSnapshot(ctx, accountID, nil, nil)
 	}
+	defer notifyDegradationQuota(accountID)
 	updates := buildOpenAIAutoResetUsageUpdates(usage, time.Now())
 	if updates == nil {
 		updates = make(map[string]any)

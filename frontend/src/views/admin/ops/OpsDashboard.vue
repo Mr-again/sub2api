@@ -8,6 +8,8 @@
         {{ errorMessage }}
       </div>
 
+      <DegradationBoard v-if="opsEnabled" @toggle="monitorActive = $event" />
+      <template v-if="!monitorActive || !opsEnabled">
       <OpsDashboardSkeleton v-if="loading && !hasLoadedOnce" :fullscreen="isFullscreen" />
 
       <OpsDashboardHeader
@@ -103,6 +105,8 @@
         :refresh-token="dashboardRefreshToken"
       />
 
+      </template>
+
       <!-- Settings Dialog (hidden in fullscreen mode) -->
       <template v-if="!isFullscreen">
         <OpsSettingsDialog :show="showSettingsDialog" @close="showSettingsDialog = false" @saved="onSettingsSaved" />
@@ -158,6 +162,7 @@ import {
 } from '@/api/admin/ops'
 import { useAdminSettingsStore, useAppStore } from '@/stores'
 import OpsDashboardHeader from './components/OpsDashboardHeader.vue'
+import DegradationBoard from './components/DegradationBoard.vue'
 import OpsDashboardSkeleton from './components/OpsDashboardSkeleton.vue'
 import OpsConcurrencyCard from './components/OpsConcurrencyCard.vue'
 import OpsErrorDetailModal from './components/OpsErrorDetailModal.vue'
@@ -180,6 +185,7 @@ const appStore = useAppStore()
 const adminSettingsStore = useAdminSettingsStore()
 const { t } = useI18n()
 
+const monitorActive = ref(false)
 const opsEnabled = computed(() => adminSettingsStore.opsMonitoringEnabled)
 
 type TimeRange = '5m' | '30m' | '1h' | '6h' | '24h' | 'custom'

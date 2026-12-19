@@ -264,10 +264,13 @@ func (s *AccountTestService) runOpenAICandyEvalOnce(
 		if !agentIdentityTaskRecoveryWasTried(ctx) && target.credentialAccount.IsOpenAIAgentIdentity() && isAgentIdentityTaskInvalidHTTPResponse(resp.StatusCode, body) {
 			return result, "", true
 		}
-		if resp.StatusCode == http.StatusTooManyRequests {
+		// Background checks own their retry policy. Only explicit quota resets
+		// should affect scheduling outside the monitor.
+		background := c.GetBool(accountTestBackgroundKey)
+		if resp.StatusCode == http.StatusTooManyRequests && (!background || isDegradationQuotaError(string(body))) {
 			s.reconcileOpenAI429State(ctx, account, resp.Header, body)
 		}
-		if resp.StatusCode == http.StatusUnauthorized && s.accountRepo != nil {
+		if !background && resp.StatusCode == http.StatusUnauthorized && s.accountRepo != nil {
 			_ = s.accountRepo.SetError(ctx, account.ID, fmt.Sprintf("Authentication failed (401): %s", string(body)))
 		}
 		return result, fmt.Sprintf("API returned %d: %s", resp.StatusCode, string(body)), false

@@ -73,6 +73,9 @@ func (s *ScheduledTestRunnerService) Stop() {
 		return
 	}
 	s.stopOnce.Do(func() {
+		if s.accountTestSvc != nil {
+			s.accountTestSvc.monitor.shutdown()
+		}
 		if s.cron != nil {
 			ctx := s.cron.Stop()
 			select {

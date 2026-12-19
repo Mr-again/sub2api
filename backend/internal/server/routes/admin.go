@@ -365,6 +365,12 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 	accounts := admin.Group("/accounts")
 	{
 		accounts.GET("", h.Admin.Account.List)
+		accounts.GET("/degradation/settings", h.Admin.Account.Degradation)
+		accounts.PUT("/degradation/settings", h.Admin.Account.Degradation)
+		accounts.GET("/degradation/board", h.Admin.Account.Degradation)
+		accounts.GET("/degradation/:id/history", h.Admin.Account.Degradation)
+		accounts.POST("/degradation/:id/check", h.Admin.Account.Degradation)
+		accounts.POST("/degradation/:id/release", h.Admin.Account.Degradation)
 		accounts.GET("/upstream-billing-rates", h.Admin.Account.GetUpstreamBillingRates)
 		accounts.GET("/upstream-billing-probe/settings", h.Admin.Account.GetUpstreamBillingProbeSettings)
 		accounts.PUT("/upstream-billing-probe/settings", h.Admin.Account.UpdateUpstreamBillingProbeSettings)

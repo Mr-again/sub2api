@@ -856,6 +856,7 @@ func clearOpenAIAutoResetNotifier(service *OpenAIQuotaAutoResetService) {
 }
 
 func notifyOpenAIAutoReset(accountID int64) {
+	notifyDegradationQuota(accountID)
 	openAIAutoResetNotifierRegistry.RLock()
 	service := openAIAutoResetNotifierRegistry.service
 	openAIAutoResetNotifierRegistry.RUnlock()
