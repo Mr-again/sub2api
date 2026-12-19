@@ -760,15 +760,24 @@ func (h *DashboardHandler) GetUserBreakdown(c *gin.Context) {
 	})
 }
 
-func (h *DashboardHandler) ModelCosts(c *gin.Context) {
-	days, err := strconv.Atoi(c.DefaultQuery("days", "7"))
-	if err != nil || (days != 1 && days != 7 && days != 30) {
-		response.BadRequest(c, "Expected 1, 7 or 30 days")
+// WeeklyQuota returns precomputed allowance usage, not billing amounts.
+func (h *DashboardHandler) WeeklyQuota(c *gin.Context) {
+	granularity := c.DefaultQuery("granularity", "day")
+	id, err := strconv.ParseInt(c.DefaultQuery("user_id", "0"), 10, 64)
+	if err != nil || id < 0 || (granularity != "day" && granularity != "hour") {
+		response.BadRequest(c, "Invalid quota filter")
 		return
 	}
-	result, err := h.dashboardService.ModelCostInputs(c.Request.Context(), days)
+	tz := c.Query("timezone")
+	start, e1 := timezone.ParseInUserLocation("2006-01-02", c.Query("start_date"), tz)
+	last, e2 := timezone.ParseInUserLocation("2006-01-02", c.Query("end_date"), tz)
+	if e1 != nil || e2 != nil || last.Before(start) {
+		response.BadRequest(c, "Invalid quota date range")
+		return
+	}
+	result, err := h.dashboardService.WeeklyQuota(c.Request.Context(), start, last.AddDate(0, 0, 1), granularity, id)
 	if err != nil {
-		response.InternalError(c, "Quota analysis unavailable")
+		response.InternalError(c, "Weekly quota analysis unavailable")
 		return
 	}
 	response.Success(c, result)

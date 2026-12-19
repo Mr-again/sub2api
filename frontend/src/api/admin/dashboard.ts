@@ -3,6 +3,7 @@
  * Provides system-wide statistics and metrics
  */
 
+import { getWeeklyQuota } from './weeklyQuota'
 import { apiClient } from '../client'
 import type {
   DashboardStats,
@@ -333,6 +334,7 @@ export async function getBatchApiKeysUsage(
 }
 
 export const dashboardAPI = {
+  getWeeklyQuota,
   getStats,
   getRealtimeMetrics,
   getUsageTrend,

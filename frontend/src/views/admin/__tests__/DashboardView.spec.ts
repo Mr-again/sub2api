@@ -5,7 +5,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { DashboardStats } from '@/types'
 import DashboardView from '../DashboardView.vue'
 
-const { getSnapshotV2, getUserUsageTrend, getUserSpendingRanking } = vi.hoisted(() => ({
+const { getSnapshotV2, getUserUsageTrend, getUserSpendingRanking, getWeeklyQuota } = vi.hoisted(() => ({
+  getWeeklyQuota: vi.fn(),
   getSnapshotV2: vi.fn(),
   getUserUsageTrend: vi.fn(),
   getUserSpendingRanking: vi.fn()
@@ -18,6 +19,7 @@ vi.mock('vue-chartjs', () => ({
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     dashboard: {
+      getWeeklyQuota,
       getSnapshotV2,
       getUserUsageTrend,
       getUserSpendingRanking
@@ -94,6 +96,7 @@ describe('admin DashboardView', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
 
+    getWeeklyQuota.mockReset().mockResolvedValue({ summary: null, details: [], ranking: [], top: [], trend: [] })
     getSnapshotV2.mockReset()
     getUserUsageTrend.mockReset()
     getUserSpendingRanking.mockReset()
@@ -141,6 +144,33 @@ describe('admin DashboardView', () => {
     resolveTokens({ trend: [{ date: '2026-01-01', user_id: 1, username: 'tokens', email: '', requests: 1, tokens: 100, cost: 1, actual_cost: 1 }] })
     await flushPromises()
     expect(chart.props('data').datasets[0].data).toEqual([5])
+  })
+
+  it('uses independent quota leaders and keeps pending gaps distinct from zero', async () => {
+    getWeeklyQuota.mockResolvedValue({
+      updated_at: new Date().toISOString(),
+      summary: { tiers: { plus: 2, pro: 0.5 }, requests: 100, equivalent: 0.6, pending: 2, unconverted: 3 },
+      ranking: [], details: [], trend: [],
+      top: [
+        { user_id: 20, name: 'Quota leader', date: '2026-01-01', equivalent: 0.6 },
+        { user_id: 20, name: 'Quota leader', date: '2026-01-02', equivalent: null }
+      ]
+    })
+    const wrapper = mount(DashboardView, {
+      global: { stubs: {
+        AppLayout: { template: '<div><slot /></div>' }, LoadingSpinner: true,
+        Icon: true, DateRangePicker: true, Select: true, ModelDistributionChart: true, TokenUsageTrend: true
+      } }
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('95.0%')
+    expect(wrapper.text()).toContain('admin.dashboard.weekly.pending 2')
+    expect(wrapper.text()).toContain('admin.dashboard.weekly.unconverted 3')
+    await wrapper.findAll('button').find(b => b.text() === 'admin.dashboard.weekly.equivalent')!.trigger('click')
+    const chart = wrapper.findComponent({ name: 'Line' })
+    expect(chart.props('data').datasets[0].data).toEqual([0.6, null])
+    expect(chart.props('data').datasets[0].label).toBe('Quota leader')
+    expect(getUserUsageTrend).toHaveBeenCalledTimes(1)
   })
 
   it('uses last 24 hours as default dashboard range', async () => {
