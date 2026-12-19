@@ -5,7 +5,7 @@ export default {
       degradation: {
         accountError: 'Account or target model unavailable',
         title: 'Reasoning monitor',
-        description: 'Automatically test upstream accounts, isolate failed accounts and check for recovery. Tests consume quota.',
+        description: 'Test only upstream accounts with scheduling enabled, isolate failed accounts and check for recovery. Tests consume quota.',
         policy: 'Up to 3 sequential attempts. One OK passes, three Bad answers isolate. An inconclusive check retries once after 10 minutes, then blocks scheduling until manual intervention.',
         codes: 'Upstream status codes',
         minutes: 'Minutes',

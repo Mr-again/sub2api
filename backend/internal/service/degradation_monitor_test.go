@@ -227,6 +227,17 @@ func TestDegradationDatabaseLifecycle(t *testing.T) {
 	c := DefaultDegradationConfig()
 	c.Enabled = true
 	require.NoError(t, m.Configure(ctx, c))
+	repo.pool[0].Schedulable = false
+	a.Schedulable = false
+	m.tick(ctx)
+	m.workers.Wait()
+	require.Empty(t, up.requests)
+	board, err := m.Board(ctx)
+	require.NoError(t, err)
+	require.Empty(t, board.Accounts)
+	require.ErrorIs(t, m.Action(ctx, a.ID, false), ErrDegradationAction)
+	a.Schedulable = true
+	repo.pool[0].Schedulable = true
 	m.tick(ctx)
 	m.workers.Wait()
 	require.Len(t, up.requests, 1)
@@ -283,6 +294,7 @@ func TestDegradationProbeShortCircuitAndFailures(t *testing.T) {
 	c.Enabled = true
 	a := newCandyOAuthAccount()
 	a.Status = StatusActive
+	a.Schedulable = true
 	repo := &monitorTestRepo{}
 	repo.accountsByID = map[int64]*Account{a.ID: a}
 	up := &queuedHTTPUpstream{responses: []*http.Response{
@@ -295,6 +307,10 @@ func TestDegradationProbeShortCircuitAndFailures(t *testing.T) {
 	check := func() degradationCheck {
 		return m.probe(context.Background(), degradationJob{id: a.ID, lease: "active", cfg: c})
 	}
+	a.Schedulable = false
+	require.Equal(t, "cancelled", check().Result)
+	require.Empty(t, up.requests)
+	a.Schedulable = true
 	d := check()
 	require.Equal(t, "ok", d.Result)
 	require.Len(t, d.Runs, 2)

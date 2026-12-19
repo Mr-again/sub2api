@@ -298,12 +298,18 @@ func (m *DegradationMonitor) tick(parent context.Context) {
 	now := time.Now()
 	var accounts []Account
 	var events []degradationSignal
+	eligible := make(map[int64]bool)
 	if cfg := m.snapshot.Load().Config; cfg.Enabled {
 		var err error
 		accounts, err = m.accounts.ListByPlatform(ctx, PlatformOpenAI)
 		if err != nil {
 			slog.Warn("degradation account scan failed", "error", err)
 			return
+		}
+		// The manual switch is independent of temporary rate limits and monitor isolation.
+		for i := range accounts {
+			a := &accounts[i]
+			eligible[a.ID] = a.Schedulable && degradationSupported(a)
 		}
 		lookback := max(15, max(cfg.Windows[2], cfg.GroupWindow))
 		events, err = m.window.Read(ctx, now.Add(-time.Duration(lookback)*time.Minute).UnixMilli())
@@ -326,9 +332,16 @@ func (m *DegradationMonitor) tick(parent context.Context) {
 			}
 			m.lastCleanup = now
 		}
+		events = slices.DeleteFunc(events, func(e degradationSignal) bool { return !eligible[e.Account] })
 		v.Stats = degradationStatsFor(v.Config, v.States, events, now.UnixMilli())
 		remaining := v.Config.Parallel
-		for _, s := range v.States {
+		for id, s := range v.States {
+			if !eligible[id] && (s.Lease != "" || s.Pending != "") {
+				s.cancelPending()
+				if err := v.put(ctx, tx, id, s); err != nil {
+					return err
+				}
+			}
 			if s.LeaseUntil > now.UnixMilli() {
 				remaining--
 			}
@@ -336,7 +349,7 @@ func (m *DegradationMonitor) tick(parent context.Context) {
 		var ready []int64
 		for i := range accounts {
 			a := &accounts[i]
-			if !degradationSupported(a) {
+			if !eligible[a.ID] {
 				continue
 			}
 			s := v.States[a.ID]
@@ -373,6 +386,13 @@ func (m *DegradationMonitor) tick(parent context.Context) {
 	}
 }
 
+// Preserve confirmed isolation and history across a manual pause.
+func (s *degradationState) cancelPending() {
+	s.Pending = ""
+	s.Lease = ""
+	s.LeaseUntil = 0
+}
+
 func (s degradationState) priority() int {
 	switch {
 	case s.Pending == "manual" || s.Blocked:
@@ -389,14 +409,18 @@ func (m *DegradationMonitor) run(ctx context.Context, job degradationJob) {
 	d.At = time.Now().UnixMilli()
 	save, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	if d.Result != "cancelled" {
+		if a, err := m.accounts.GetByID(save, job.id); err == nil && (a == nil || !a.Schedulable || !a.IsActive()) {
+			d.Result = "cancelled"
+		}
+	}
 	err := m.change(save, func(tx *sql.Tx, v *degradationSnapshot) error {
 		s := v.States[job.id]
 		if s.Lease != job.lease {
 			return nil
 		}
 		if !v.Config.Enabled || ctx.Err() != nil || d.Result == "cancelled" {
-			s.Lease = ""
-			s.LeaseUntil = 0
+			s.cancelPending()
 		} else {
 			s.finish(v.Config, d)
 			if err := addDegradationCheck(save, tx, job.id, d); err != nil {
@@ -430,6 +454,11 @@ func (m *DegradationMonitor) probe(ctx context.Context, j degradationJob) degrad
 		}
 		attempt, cancel := context.WithTimeout(ctx, time.Duration(j.cfg.Timeout)*time.Second)
 		a, err := m.accounts.GetByID(attempt, j.id)
+		if err == nil && a != nil && !a.Schedulable {
+			cancel()
+			d.Result = "cancelled"
+			return d
+		}
 		if err != nil || a == nil || !a.IsActive() || !degradationSupported(a) {
 			cancel()
 			d.Error = "accountError"

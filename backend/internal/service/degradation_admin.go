@@ -80,6 +80,9 @@ func (m *DegradationMonitor) Board(ctx context.Context) (DegradationBoard, error
 	groups := map[int64]degradationAlert{}
 	for i := range accounts {
 		a := &accounts[i]
+		if !a.Schedulable {
+			continue
+		}
 		s := v.States[a.ID]
 		s.Lease = ""
 		r := degradationRow{ID: a.ID, Name: a.Name, Groups: []string{}, Supported: degradationSupported(a), Schedulable: a.Schedulable, State: s, Counts: v.Stats[a.ID].Counts, Next: s.next(v.Config)}
@@ -88,7 +91,7 @@ func (m *DegradationMonitor) Board(ctx context.Context) (DegradationBoard, error
 				continue
 			}
 			r.Groups = append(r.Groups, g.Name)
-			if !r.Supported || !a.Schedulable {
+			if !r.Supported {
 				continue
 			}
 			x := groups[g.ID]
@@ -136,7 +139,7 @@ var ErrDegradationAction = errors.New("monitor disabled, account ineligible, bus
 
 func (m *DegradationMonitor) Action(ctx context.Context, id int64, release bool) error {
 	a, err := m.accounts.GetByID(ctx, id)
-	if err != nil || a == nil || !a.IsOpenAI() || !release && (!a.IsActive() || !degradationSupported(a)) {
+	if err != nil || a == nil || !a.Schedulable || !a.IsOpenAI() || !release && (!a.IsActive() || !degradationSupported(a)) {
 		return ErrDegradationAction
 	}
 	err = m.change(ctx, func(tx *sql.Tx, v *degradationSnapshot) error {
