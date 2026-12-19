@@ -13,12 +13,17 @@ const (
 	// AccountTestModeCompact drives the remote-compaction probe test
 	// (native v2: streaming /responses with a compaction_trigger input item).
 	AccountTestModeCompact = "compact"
+	// AccountTestModeCandy drives the candy-question reasoning check
+	// (see account_test_service_openai_candy.go).
+	AccountTestModeCandy = "candy"
 )
 
 func normalizeAccountTestMode(mode string) string {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
 	case AccountTestModeCompact:
 		return AccountTestModeCompact
+	case AccountTestModeCandy:
+		return AccountTestModeCandy
 	default:
 		return AccountTestModeDefault
 	}

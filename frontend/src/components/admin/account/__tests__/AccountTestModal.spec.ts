@@ -36,6 +36,7 @@ vi.mock('vue-i18n', async () => {
         if (key === 'admin.accounts.imagePreviewAlt' && params?.index) {
           return `test-image-${params.index}`
         }
+        if (key === 'admin.accounts.openai.candyResult') return String(params?.grade)
         return messages[key] || key
       }
     })
@@ -185,6 +186,46 @@ describe('AccountTestModal', () => {
       prompt: '',
       mode: 'text'
     })
+  })
+
+  it('runs the candy test with the chosen settings and clears results for image models', async () => {
+    getAvailableModels.mockResolvedValue([
+      { id: 'gpt-6.3-astra', display_name: 'Astra' },
+      { id: 'gpt-image-2', display_name: 'Image' }
+    ])
+    global.fetch = vi.fn().mockResolvedValue(createStreamResponse([
+      'data: {"type":"candy_start","data":{"runs":2,"reasoning_effort":"high","model":"gpt-6.3-astra"}}\n',
+      'data: {"type":"candy_result","data":{"run":1,"answer":"答案 21","correct":true,"duration_ms":250}}\n',
+      'data: {"type":"candy_result","data":{"run":2,"answer":"答案 28","correct":false,"duration_ms":300}}\n',
+      'data: {"type":"candy_summary","data":{"runs":2,"correct":1,"accuracy":50,"avg_duration_ms":275}}\n',
+      'data: {"type":"test_complete","success":true}\n'
+    ]))
+    const wrapper = mountModal({ id: 42, platform: 'openai', type: 'oauth', status: 'active' })
+    await wrapper.setProps({ show: true })
+    await flushPromises()
+    const vm = wrapper.vm as any
+    expect(vm.openAITestModeOptions.map((o: { value: string }) => o.value)).toContain('candy')
+    vm.testMode = 'candy'
+    vm.candyEffort = 'high'
+    await wrapper.vm.$nextTick()
+    await wrapper.get('#candy-runs').setValue('11')
+    expect(vm.canStartTest).toBe(false)
+    await wrapper.get('#candy-runs').setValue('2')
+    await vm.startTest()
+    await flushPromises()
+    expect(JSON.parse(vi.mocked(fetch).mock.calls[0][1]?.body as string)).toMatchObject({
+      mode: 'candy', model_id: 'gpt-6.3-astra', runs: 2, reasoning_effort: 'high'
+    })
+    expect(wrapper.text()).toContain('答案 21')
+    expect(wrapper.text()).toContain('答案 28')
+    expect(wrapper.text()).toContain('✓ OK')
+    expect(wrapper.text()).toContain('✗ Bad')
+    expect(wrapper.text()).toContain('admin.accounts.openai.candySummary')
+    expect(wrapper.text()).not.toContain('admin.accounts.sendingTestMessage')
+    vm.selectedModelId = 'gpt-image-2'
+    await flushPromises()
+    expect(vm.testMode).toBe('default')
+    expect(wrapper.text()).not.toContain('答案 21')
   })
 
   it('OpenAI Compact 探测会携带 compact 测试模式', async () => {

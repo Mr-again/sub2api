@@ -924,6 +924,13 @@ export default {
         testMode: '测试模式',
         testModeDefault: '常规请求',
         testModeCompact: 'Compact 探测',
+        testModeCandy: '糖果题降智测试',
+        candyEffort: '推理强度',
+        candyRuns: '测试次数（1–10）',
+        candyHint: '每轮消耗账号额度。回答中出现独立数字 21 即判对，结果仅供参考，不能据此确定模型降级。',
+        candyStart: '{model} · {effort} · 正在串行测试 {runs} 次',
+        candyResult: '第 {run} 轮 {grade} · 输入 {input} / 输出 {output} / 推理 {reasoning} tokens · {seconds} 秒 · {tps} TPS',
+        candySummary: '正确率 {accuracy}%（{correct}/{runs}）· 平均推理 {reasoning} tokens · 平均耗时 {seconds} 秒',
         modelRestrictionDisabledByPassthrough: '自动透传默认忽略模型限制；开启“透传时按账号模型筛选”后，模型限制仅用于筛选候选账号。',
       },
       grok: {

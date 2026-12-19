@@ -70,6 +70,9 @@ type TestEvent struct {
 type AccountTestOptions struct {
 	ImageDataURL string
 	AudioDataURL string
+	// ReasoningEffort and Runs configure the OpenAI candy test mode.
+	ReasoningEffort string
+	Runs            int
 }
 
 func firstAccountTestOptions(opts []AccountTestOptions) AccountTestOptions {
@@ -398,7 +401,8 @@ func applyClaudeAccountTestHeaders(req *http.Request, account *Account, authToke
 // Official Anthropic API keys (api.anthropic.com) use standard API probes;
 // OAuth and third-party Anthropic relays retain Claude Code probes.
 // modelID is optional - if empty, defaults to claude.DefaultTestModel
-// mode is optional - "compact" routes OpenAI accounts to the /responses/compact probe path
+// mode is optional - "compact" routes OpenAI accounts to the /responses/compact probe path;
+// "candy" runs the candy-question reasoning check on OpenAI Responses accounts
 // opts is optional media (image/audio data URLs for real generation / STT).
 func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int64, modelID string, prompt string, mode string, opts ...AccountTestOptions) error {
 	initAccountTestLogger(c, accountID, modelID, mode)
@@ -411,6 +415,12 @@ func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int
 		return s.sendErrorAndEnd(c, "Account not found")
 	}
 	bindAccountTestPlatform(c, account)
+	if normalizeAccountTestMode(mode) == AccountTestModeCandy {
+		if !account.IsOpenAI() || account.IsSyntheticUITest() {
+			return s.sendErrorAndEnd(c, "Candy test requires an OpenAI account")
+		}
+		return s.testOpenAICandyEval(c, account, modelID, testOpts)
+	}
 
 	// Synthetic UI load-test accounts exercise the real SSE parsing and modal
 	// interactions, but intentionally do not send their placeholder credentials
@@ -901,61 +911,17 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 		return s.testOpenAIImageOAuth(c, ctx, account, testModelID, imagePrompt)
 	}
 
-	credentialAccount := account
-	if account.IsCredentialShadow() {
-		resolved, err := resolveCredentialAccount(ctx, s.accountRepo, account)
-		if err != nil {
-			return s.sendErrorAndEnd(c, err.Error())
-		}
-		credentialAccount = resolved
+	target, failure := s.resolveOpenAIResponsesTestTarget(ctx, account)
+	if failure != "" {
+		return s.sendErrorAndEnd(c, failure)
 	}
-
-	// Determine authentication method and API URL
-	var authToken string
-	var apiURL string
-	var isOAuth bool
-
-	if credentialAccount.IsOAuth() {
-		isOAuth = true
-		// Agent Identity signs each request and does not retain the OAuth token.
-		if !credentialAccount.IsOpenAIAgentIdentity() {
-			authToken = credentialAccount.GetOpenAIAccessToken()
-		}
-		if authToken == "" && !credentialAccount.IsOpenAIAgentIdentity() {
-			return s.sendErrorAndEnd(c, "No access token available")
-		}
-
-		// OAuth uses ChatGPT internal API
-		apiURL = chatgptCodexAPIURL
-	} else if credentialAccount.Type == "apikey" {
-		// API Key - use Platform API
-		authToken = credentialAccount.GetOpenAIProtocolAPIKey()
-		if authToken == "" {
-			return s.sendErrorAndEnd(c, "No API key available")
-		}
-
-		baseURL := credentialAccount.GetOpenAIBaseURL()
-		if baseURL == "" {
-			baseURL = "https://api.openai.com"
-		}
-		normalizedBaseURL, err := s.validateUpstreamBaseURL(baseURL)
-		if err != nil {
-			return s.sendErrorAndEnd(c, fmt.Sprintf("Invalid base URL: %s", err.Error()))
-		}
-		if !openai_compat.ShouldUseResponsesAPI(account.Extra) {
-			return s.testOpenAIChatCompletionsConnection(c, account, testModelID, prompt, normalizedBaseURL, authToken)
-		}
-		apiURL = buildOpenAIResponsesURLForPlatform(credentialAccount.Platform, normalizedBaseURL)
-	} else {
-		return s.sendErrorAndEnd(c, fmt.Sprintf("Unsupported account type: %s", account.Type))
+	if target.chatCompletionsBaseURL != "" {
+		return s.testOpenAIChatCompletionsConnection(c, account, testModelID, prompt, target.chatCompletionsBaseURL, target.authToken)
 	}
+	credentialAccount := target.credentialAccount
+	isOAuth := target.isOAuth
 
-	// Set SSE headers
-	c.Writer.Header().Set("Content-Type", "text/event-stream")
-	c.Writer.Header().Set("Cache-Control", "no-cache")
-	c.Writer.Header().Set("Connection", "keep-alive")
-	c.Writer.Header().Set("X-Accel-Buffering", "no")
-	c.Writer.Flush()
+	writeAccountTestSSEHeaders(c)
 
 	// Create OpenAI Responses API payload. OAuth accounts use ChatGPT Codex
 	// upstream and must apply the same model normalization as real forwarding.
@@ -963,11 +929,8 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 	if isOAuth {
 		upstreamTestModelID = normalizeOpenAIModelForUpstream(credentialAccount, testModelID)
 	}
-	// A standard Platform API connectivity test must not identify as Codex:
-	// an organization can have Responses access without Codex API-key access.
-	officialAPIKey := credentialAccount.IsOpenAIApiKey() && isOfficialOpenAIModelsBaseURL(apiURL)
 	payload := createOpenAITestPayload(upstreamTestModelID, isOAuth)
-	if officialAPIKey {
+	if target.officialAPIKey {
 		delete(payload, "instructions")
 	}
 	payloadBytes, _ := json.Marshal(payload)
@@ -978,9 +941,130 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 		s.sendEvent(c, TestEvent{Type: "test_start", Model: testModelID})
 	}
 
+	resp, failure := s.sendOpenAIResponsesTestRequest(c, account, target, payloadBytes)
+	if failure != "" {
+		return s.sendErrorAndEnd(c, failure)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		body = redactAgentIdentitySensitiveBodyForAccount(ctx, s.accountRepo, credentialAccount, body)
+		if !agentIdentityTaskRecoveryWasTried(ctx) && credentialAccount.IsOpenAIAgentIdentity() && isAgentIdentityTaskInvalidHTTPResponse(resp.StatusCode, body) {
+			expectedTaskID := credentialAccount.GetCredential("task_id")
+			if err := ensureAgentIdentityTaskForAccount(ctx, s.accountRepo, s.agentIdentityWS, &s.agentIdentityTaskMu, credentialAccount, expectedTaskID); err != nil {
+				return s.sendErrorAndEnd(c, fmt.Sprintf("Agent Identity task recovery failed: %s", err.Error()))
+			}
+			c.Request = c.Request.WithContext(markAgentIdentityTaskRecoveryTried(ctx))
+			return s.testOpenAIAccountConnection(c, account, modelID, prompt, mode)
+		}
+		if resp.StatusCode == http.StatusTooManyRequests {
+			s.reconcileOpenAI429State(ctx, account, resp.Header, body)
+		}
+		// 401 Unauthorized: 标记账号为永久错误
+		if resp.StatusCode == http.StatusUnauthorized && s.accountRepo != nil {
+			errMsg := fmt.Sprintf("Authentication failed (401): %s", string(body))
+			_ = s.accountRepo.SetError(ctx, account.ID, errMsg)
+		}
+		return s.sendErrorAndEnd(c, fmt.Sprintf("API returned %d: %s", resp.StatusCode, string(body)))
+	}
+
+	// Process SSE stream
+	return s.processOpenAIStream(c, resp.Body)
+}
+
+// openAIResponsesTestTarget is the resolved upstream for an OpenAI Responses
+// account test. chatCompletionsBaseURL is set instead of apiURL when an API key
+// account is configured for an upstream without Responses support.
+type openAIResponsesTestTarget struct {
+	credentialAccount      *Account
+	apiURL                 string
+	authToken              string
+	isOAuth                bool
+	officialAPIKey         bool
+	chatCompletionsBaseURL string
+}
+
+// resolveOpenAIResponsesTestTarget picks credentials and the Responses URL the
+// same way real forwarding does. A non-empty failure is shown in the test UI.
+func (s *AccountTestService) resolveOpenAIResponsesTestTarget(ctx context.Context, account *Account) (openAIResponsesTestTarget, string) {
+	target := openAIResponsesTestTarget{credentialAccount: account}
+	if account.IsCredentialShadow() {
+		resolved, err := resolveCredentialAccount(ctx, s.accountRepo, account)
+		if err != nil {
+			return target, err.Error()
+		}
+		target.credentialAccount = resolved
+	}
+	credentialAccount := target.credentialAccount
+
+	switch {
+	case credentialAccount.IsOAuth():
+		target.isOAuth = true
+		// Agent Identity signs each request and does not retain the OAuth token.
+		if !credentialAccount.IsOpenAIAgentIdentity() {
+			target.authToken = credentialAccount.GetOpenAIAccessToken()
+		}
+		if target.authToken == "" && !credentialAccount.IsOpenAIAgentIdentity() {
+			return target, "No access token available"
+		}
+		// OAuth uses ChatGPT internal API
+		target.apiURL = chatgptCodexAPIURL
+	case credentialAccount.Type == "apikey":
+		// API Key - use Platform API
+		target.authToken = credentialAccount.GetOpenAIProtocolAPIKey()
+		if target.authToken == "" {
+			return target, "No API key available"
+		}
+		baseURL := credentialAccount.GetOpenAIBaseURL()
+		if baseURL == "" {
+			baseURL = "https://api.openai.com"
+		}
+		normalizedBaseURL, err := s.validateUpstreamBaseURL(baseURL)
+		if err != nil {
+			return target, fmt.Sprintf("Invalid base URL: %s", err.Error())
+		}
+		if !openai_compat.ShouldUseResponsesAPI(account.Extra) {
+			target.chatCompletionsBaseURL = normalizedBaseURL
+			return target, ""
+		}
+		target.apiURL = buildOpenAIResponsesURLForPlatform(credentialAccount.Platform, normalizedBaseURL)
+		// A standard Platform API connectivity test must not identify as Codex:
+		// an organization can have Responses access without Codex API-key access.
+		target.officialAPIKey = credentialAccount.IsOpenAIApiKey() && isOfficialOpenAIModelsBaseURL(target.apiURL)
+	default:
+		return target, fmt.Sprintf("Unsupported account type: %s", account.Type)
+	}
+	return target, ""
+}
+
+func writeAccountTestSSEHeaders(c *gin.Context) {
+	c.Writer.Header().Set("Content-Type", "text/event-stream")
+	c.Writer.Header().Set("Cache-Control", "no-cache")
+	c.Writer.Header().Set("Connection", "keep-alive")
+	c.Writer.Header().Set("X-Accel-Buffering", "no")
+	c.Writer.Flush()
+}
+
+// sendOpenAIResponsesTestRequest sends one Responses test request with the same
+// authentication, Codex identity, header overrides and proxy as real forwarding.
+// The caller owns resp.Body. A non-empty failure is the message shown in the
+// test UI; it keeps the wording of the original inline request path.
+func (s *AccountTestService) sendOpenAIResponsesTestRequest(
+	c *gin.Context,
+	account *Account,
+	target openAIResponsesTestTarget,
+	payloadBytes []byte,
+) (resp *http.Response, failure string) {
+	ctx := c.Request.Context()
+	credentialAccount := target.credentialAccount
+	apiURL := target.apiURL
+	authToken := target.authToken
+	isOAuth := target.isOAuth
+	officialAPIKey := target.officialAPIKey
 	req, err := http.NewRequestWithContext(ctx, "POST", apiURL, bytes.NewReader(payloadBytes))
 	if err != nil {
-		return s.sendErrorAndEnd(c, "Failed to create request")
+		return nil, "Failed to create request"
 	}
 	req = req.WithContext(WithHTTPUpstreamProfile(req.Context(), HTTPUpstreamProfileOpenAI))
 
@@ -992,7 +1076,7 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 	if credentialAccount.IsOpenAIAgentIdentity() {
 		authHeaders, authErr := buildAgentIdentityAuthenticationHeaders(ctx, s.accountRepo, s.agentIdentityWS, &s.agentIdentityTaskMu, credentialAccount)
 		if authErr != nil {
-			return s.sendErrorAndEnd(c, "Failed to build Agent Identity authentication")
+			return nil, "Failed to build Agent Identity authentication"
 		}
 		for key, values := range authHeaders {
 			for _, value := range values {
@@ -1030,11 +1114,10 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 		proxyURL = account.Proxy.URL()
 	}
 
-	resp, err := s.doOpenAIAccountTestUpstream(req, proxyURL, account, true)
+	resp, err = s.doOpenAIAccountTestUpstream(req, proxyURL, account, true)
 	if err != nil {
-		return s.sendErrorAndEnd(c, fmt.Sprintf("Request failed: %s", err.Error()))
+		return nil, fmt.Sprintf("Request failed: %s", err.Error())
 	}
-	defer func() { _ = resp.Body.Close() }()
 
 	if isOAuth && s.accountRepo != nil {
 		if updates, err := extractOpenAICodexProbeUpdates(resp); err == nil && len(updates) > 0 {
@@ -1043,30 +1126,7 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 		}
 	}
 
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		body = redactAgentIdentitySensitiveBodyForAccount(ctx, s.accountRepo, credentialAccount, body)
-		if !agentIdentityTaskRecoveryWasTried(ctx) && credentialAccount.IsOpenAIAgentIdentity() && isAgentIdentityTaskInvalidHTTPResponse(resp.StatusCode, body) {
-			expectedTaskID := credentialAccount.GetCredential("task_id")
-			if err := ensureAgentIdentityTaskForAccount(ctx, s.accountRepo, s.agentIdentityWS, &s.agentIdentityTaskMu, credentialAccount, expectedTaskID); err != nil {
-				return s.sendErrorAndEnd(c, fmt.Sprintf("Agent Identity task recovery failed: %s", err.Error()))
-			}
-			c.Request = c.Request.WithContext(markAgentIdentityTaskRecoveryTried(ctx))
-			return s.testOpenAIAccountConnection(c, account, modelID, prompt, mode)
-		}
-		if resp.StatusCode == http.StatusTooManyRequests {
-			s.reconcileOpenAI429State(ctx, account, resp.Header, body)
-		}
-		// 401 Unauthorized: 标记账号为永久错误
-		if resp.StatusCode == http.StatusUnauthorized && s.accountRepo != nil {
-			errMsg := fmt.Sprintf("Authentication failed (401): %s", string(body))
-			_ = s.accountRepo.SetError(ctx, account.ID, errMsg)
-		}
-		return s.sendErrorAndEnd(c, fmt.Sprintf("API returned %d: %s", resp.StatusCode, string(body)))
-	}
-
-	// Process SSE stream
-	return s.processOpenAIStream(c, resp.Body)
+	return resp, ""
 }
 
 // testGrokAccountConnection routes Grok admin connectivity tests by explicit mode first,

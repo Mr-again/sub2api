@@ -804,6 +804,13 @@ export default {
         testMode: 'Test mode',
         testModeDefault: 'Default request',
         testModeCompact: 'Compact probe',
+        testModeCandy: 'Candy reasoning test',
+        candyEffort: 'Reasoning effort',
+        candyRuns: 'Runs (1–10)',
+        candyHint: 'Each run consumes quota. Any standalone 21 counts as correct. This test alone cannot establish a model downgrade.',
+        candyStart: '{model} · {effort} · Running {runs} sequential requests',
+        candyResult: 'Run {run} {grade} · Input {input} / Output {output} / Reasoning {reasoning} tokens · {seconds}s · {tps} TPS',
+        candySummary: 'Accuracy {accuracy}% ({correct}/{runs}) · Avg. reasoning {reasoning} tokens · Avg. time {seconds}s',
         modelRestrictionDisabledByPassthrough: 'Automatic passthrough ignores model restrictions by default. Enable "Filter passthrough accounts by model" to use them for account selection only.',
       },
       grok: {

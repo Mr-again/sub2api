@@ -81,6 +81,20 @@
         />
       </div>
 
+      <div v-if="isCandy" class="space-y-2">
+        <div class="grid grid-cols-2 gap-3">
+          <div class="space-y-1.5">
+            <label for="candy-effort" class="input-label">{{ t('admin.accounts.openai.candyEffort') }}</label>
+            <Select id="candy-effort" v-model="candyEffort" :options="effortOptions" :disabled="status === 'connecting'" />
+          </div>
+          <div class="space-y-1.5">
+            <label for="candy-runs" class="input-label">{{ t('admin.accounts.openai.candyRuns') }}</label>
+            <input id="candy-runs" v-model.number="candyRuns" class="input w-full" type="number" min="1" max="10" :disabled="status === 'connecting'" />
+          </div>
+        </div>
+        <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('admin.accounts.openai.candyHint') }}</p>
+      </div>
+
       <div v-if="supportsPromptInput" class="space-y-1.5">
         <TextArea
           v-model="testPrompt"
@@ -413,7 +427,7 @@ const generatedImages = ref<PreviewMedia[]>([])
 const generatedAudios = ref<PreviewMedia[]>([])
 const generatedVideos = ref<PreviewMedia[]>([])
 const previewImageUrl = ref('')
-const testMode = ref<'default' | 'compact'>('default')
+const testMode = ref<'default' | 'compact' | 'candy'>('default')
 const grokTestMode = ref<'text' | 'image' | 'video' | 'search' | 'tts' | 'stt' | 'realtime'>('text')
 const uploadImageDataURL = ref('')
 const uploadImagePreview = ref('')
@@ -424,9 +438,14 @@ const imageFileInput = ref<HTMLInputElement | null>(null)
 const audioFileInput = ref<HTMLInputElement | null>(null)
 const isOpenAIAccount = computed(() => props.account?.platform === 'openai')
 const isGrokAccount = computed(() => props.account?.platform === 'grok')
+const isCandy = computed(() => isOpenAIAccount.value && testMode.value === 'candy')
+const candyEffort = ref('medium')
+const candyRuns = ref(1)
+const effortOptions = ['low', 'medium', 'high', 'xhigh', 'max'].map(value => ({ value, label: value }))
 const openAITestModeOptions = computed(() => [
   { value: 'default', label: t('admin.accounts.openai.testModeDefault') },
-  { value: 'compact', label: t('admin.accounts.openai.testModeCompact') }
+  { value: 'compact', label: t('admin.accounts.openai.testModeCompact') },
+  ...supportsOpenAIImageTest.value ? [] : [{ value: 'candy', label: t('admin.accounts.openai.testModeCandy') }]
 ])
 const grokTestModeOptions = computed(() => [
   { value: 'text', label: t('admin.accounts.grok.testModeText') },
@@ -651,6 +670,7 @@ const promptInputHint = computed(() => {
 })
 
 const testModeSummary = computed(() => {
+  if (isCandy.value) return t('admin.accounts.openai.testModeCandy')
   if (isGrokAccount.value) {
     switch (grokTestMode.value) {
       case 'video':
@@ -675,6 +695,7 @@ const testModeSummary = computed(() => {
 
 const canStartTest = computed(() => {
   if (status.value === 'connecting') return false
+  if (isCandy.value && (!Number.isInteger(candyRuns.value) || candyRuns.value < 1 || candyRuns.value > 10 || supportsOpenAIImageTest.value)) return false
   if (isGrokAccount.value) {
     if (
       grokTestMode.value === 'search' ||
@@ -739,6 +760,8 @@ watch(
     if (newVal && props.account) {
       testPrompt.value = ''
       testMode.value = 'default'
+      candyEffort.value = 'medium'
+      candyRuns.value = 1
       grokTestMode.value = 'text'
       resetState()
       await loadAvailableModels()
@@ -751,6 +774,14 @@ watch(
     }
   }
 )
+
+watch(supportsOpenAIImageTest, image => {
+  if (image && isCandy.value) testMode.value = 'default'
+})
+
+watch([testMode, selectedModelId, candyEffort, candyRuns], () => {
+  if (isOpenAIAccount.value && status.value !== 'connecting') resetState()
+})
 
 watch(grokTestMode, () => {
   if (!isGrokAccount.value) return
@@ -841,13 +872,16 @@ const startTest = async () => {
 
   abortStream()
 
-  abortController = new AbortController()
+  const controller = new AbortController()
+  abortController = controller
 
   try {
     const requestBody: {
       model_id: string
       prompt: string
       mode?: string
+      reasoning_effort?: string
+      runs?: number
       image_data_url?: string
       audio_data_url?: string
     } = {
@@ -856,6 +890,10 @@ const startTest = async () => {
     }
     if (isOpenAIAccount.value) {
       requestBody.mode = testMode.value
+      if (isCandy.value) {
+        requestBody.reasoning_effort = candyEffort.value
+        requestBody.runs = candyRuns.value
+      }
     }
     if (isGrokAccount.value) {
       // Always send explicit Grok mode. search/tts/stt/realtime are standalone
@@ -889,7 +927,7 @@ const startTest = async () => {
         [ADMIN_UI_REQUEST_HEADER]: '1'
       },
       body: JSON.stringify(requestBody),
-      signal: abortController.signal
+      signal: controller.signal
     })
 
     if (!response.ok) {
@@ -906,6 +944,7 @@ const startTest = async () => {
 
     while (true) {
       const { done, value } = await reader.read()
+      if (controller.signal.aborted) return
       if (done) break
 
       buffer += decoder.decode(value, { stream: true })
@@ -926,7 +965,9 @@ const startTest = async () => {
         }
       }
     }
+    if (isCandy.value && status.value === 'connecting') throw new Error(t('admin.accounts.testFailed'))
   } catch (error: unknown) {
+    if (controller.signal.aborted) return
     if (error instanceof DOMException && error.name === 'AbortError') {
       status.value = 'idle'
       return
@@ -948,9 +989,50 @@ const handleEvent = (event: {
   audio_url?: string
   video_url?: string
   mime_type?: string
+  data?: {
+    model: string
+    reasoning_effort: string
+    runs: number
+    run: number
+    answer: string
+    correct: boolean | number
+    input_tokens: number
+    output_tokens: number
+    reasoning_tokens?: number
+    tokens_per_second: number
+    duration_ms: number
+    accuracy: number
+    avg_reasoning_tokens?: number
+    avg_duration_ms: number
+  }
 }) => {
   switch (event.type) {
+    case 'candy_start':
+      if (event.data) {
+        const { model, reasoning_effort, runs } = event.data
+        addLine(t('admin.accounts.openai.candyStart', { model, effort: reasoning_effort, runs }), 'text-cyan-300')
+      }
+      break
+    case 'candy_result': {
+      const d = event.data
+      if (!d) break
+      addLine(d.answer, 'whitespace-pre-wrap break-words text-gray-300')
+      addLine(t('admin.accounts.openai.candyResult', {
+        run: d.run, grade: d.correct ? '✓ OK' : '✗ Bad', input: d.input_tokens, output: d.output_tokens,
+        reasoning: d.reasoning_tokens ?? '—', seconds: (d.duration_ms / 1000).toFixed(2), tps: d.tokens_per_second
+      }), d.correct ? 'text-green-400' : 'text-amber-400')
+      break
+    }
+    case 'candy_summary': {
+      const d = event.data
+      if (d) addLine(t('admin.accounts.openai.candySummary', {
+        correct: d.correct, runs: d.runs, accuracy: d.accuracy,
+        reasoning: d.avg_reasoning_tokens ?? '—', seconds: (d.avg_duration_ms / 1000).toFixed(2)
+      }), 'mt-2 font-semibold text-cyan-300')
+      break
+    }
     case 'test_start':
+      if (isCandy.value) break
       addLine(t('admin.accounts.connectedToApi'), 'text-green-400')
       if (event.model) {
         addLine(t('admin.accounts.usingModel', { model: event.model }), 'text-cyan-400')
