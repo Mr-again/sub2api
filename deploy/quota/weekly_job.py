@@ -139,13 +139,13 @@ def run(since=None, until=None):
     retention = int((now-days*DAY)//900)*900
     end = min(now, until or now)
     reason = 'replay' if since else 'correction' if correction else 'refresh'
-    start = since if since else min(now-2*DAY, last or retention, correction or now)
+    start = since if since else min(now-7*DAY, last or retention, correction or now)
     start = max(retention, int(start//900)*900)
     if end <= start:
         raise ValueError('outside the retained observation period')
     # Load the same context for every refresh within a UTC day. A replay must
     # not advance the incremental processing cursor.
-    data, inferred = collect(db(work_sql(max(retention, int(start//DAY)*DAY-7*DAY),
+    data, inferred = collect(db(work_sql(max(retention, int(start//DAY)*DAY-2*DAY),
                                         min(now,end+DAY)), stream=True))
     rates = calibrate(data)
     rows = aggregate(data, inferred, rates, start, end)

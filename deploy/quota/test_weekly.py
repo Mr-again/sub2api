@@ -108,3 +108,42 @@ class WeeklyQuotaTest(unittest.TestCase):
         rates = calibrate(data)
         self.assertEqual(next(allocate(data[-1], rates))[-1],.0025)
         self.assertIsNone(lookup(rates, BASE, request(DAY*3))[1])
+
+    def test_mixed_single_owner_and_shared_edges(self):
+        a, b = request(1), request(2, 1, 3, 'other')
+        w = Window(1, BASE, 0, 3, 5, [a, b])
+        rows = list(allocate(w, {}))
+        self.assertEqual(rows[0][4], 'single_mixed')
+        self.assertAlmostEqual(sum(r[-2] for r in rows), .05)
+        w.work[1] = request(2, 2, 3, 'other')
+        self.assertEqual(next(allocate(w, {}))[4], 'pending_shared')
+        w.edges = ((1, 21, 1), (3, 25, 2))
+        self.assertEqual([r[-2] for r in allocate(w, {})], [.01, .04])
+        w.delta = None
+        self.assertEqual(next(allocate(w, {}))[4], 'pending_edge')
+
+    def test_small_proxy_is_bounded_and_never_used_for_conversion(self):
+        rates = {('plus', 'astra'): [rate(1)], (BASE, 'astra'): [rate(.05)]}
+        w = Window(1, 'plus', 0, 10, 5, [request(1, 1, 4.9), request(2, 2, .1, 'other')])
+        a, b = allocate(w, rates)
+        self.assertEqual(b[4], 'approximate')
+        self.assertIsNone(b[-1])
+        self.assertAlmostEqual(a[-2]+b[-2], .05)
+        for other in [request(2, 2, .5, 'other'), request(2, 2, .1, 'other / long')]:
+            w.work[1] = other
+            self.assertIsNone(next(allocate(w, rates))[-2])
+
+    def test_shape_transfer_checks_time_accounts_and_holdout(self):
+        from weekly import scaled_fit
+        rows = [Sample(i%2,i,i+1,(1,0,0,0),5) for i in range(25)]
+        donor = rate(100, 3)[1]
+        result = scaled_fit(rows, 'plus', donor)
+        self.assertEqual(result.beta, [5,0,0,0])
+        self.assertEqual(result.shape_from, 'plus')
+        self.assertEqual(result.start, 3)
+        self.assertIsNone(scaled_fit(rows[:24], 'plus', donor))
+        self.assertIsNone(scaled_fit(rows, 'plus', result))
+        self.assertIsNone(scaled_fit(rows, 'plus', rate(100,30)[1]))
+        self.assertIsNone(scaled_fit([rows[0]]*25, 'plus', donor))
+        rows[-1].x = (3,0,0,0)
+        self.assertIsNone(scaled_fit(rows, 'plus', donor))

@@ -28,6 +28,7 @@ class Window:
     end: float
     delta: float  # None for an incomplete observation
     work: list
+    edges: tuple = ()
 
 
 def windows(account, events):
@@ -41,11 +42,12 @@ def windows(account, events):
     base = start = None
     edge = None
     last = None
+    edges = []
 
     def flush():
         if edge:
             ts, pct, n = edge
-            yield Window(account, tier, start, ts, pct - base, work[:n])
+            yield Window(account, tier, start, ts, pct - base, work[:n], tuple(edges))
         else:
             n = 0
         if work[n:]:
@@ -55,6 +57,7 @@ def windows(account, events):
         if tier != plan or reset or (previous is not None and ts - previous > 6 * 3600):
             yield from flush()
             work, edge, base, previous, start = [], None, None, None, None
+            edges = []
             tier = plan
         last = ts
         if request:
@@ -67,8 +70,10 @@ def windows(account, events):
                 work, start, base = [], ts, pct
             else:
                 edge = (ts, pct, len(work))
+                edges.append(edge)
                 if pct - base >= 5:
-                    yield Window(account, tier, start, ts, pct - base, work)
+                    yield Window(account, tier, start, ts, pct - base, work, tuple(edges))
+                    edges = []
                     work, edge, start, base = [], None, ts, pct
         previous, previous_pct = ts, pct
     yield from flush()
@@ -112,6 +117,8 @@ class Rate:
     error: float
     accounts: int
     isolated: dict = field(default_factory=dict)
+
+    shape_from: str = ""
 
     def predict(self, x):
         if not sum(x) or any(a and not b for a, b in zip(x, self.beta)):
@@ -214,8 +221,49 @@ def stable_fit(rows):
     return result
 
 
+def scaled_fit(rows, source, donor):
+    """Borrow only relative token weights. Estimate scale on this tier's
+    training windows with equal votes per account, then test in time order.
+    """
+    n = len(rows) * 4 // 5
+    if n < 20 or donor.mix or donor.shape_from or donor.start >= rows[n].end or donor.end < rows[n].start:
+        return None
+    ratios = defaultdict(list)
+    for r in rows[:n]:
+        p = donor.predict(r.x)
+        if not p:
+            return None
+        ratios[r.account].append(r.y / p)
+    votes = [median(v) for v in ratios.values() if len(v) >= 3]
+    if len(votes) < 2:
+        return None
+    scale = median(votes)
+    if sum(abs(v / scale - 1) <= .15 for v in votes) < 2:
+        return None
+    result = Rate(max(donor.start, min(r.start for r in rows)), min(donor.end, rows[-1].end),
+                  [b * scale for b in donor.beta], [], n, len(rows)-n, 0,
+                  len(ratios), shape_from=source)
+    # Never hide a bad held-out account by excluding it from the score.
+    test = rows[n:]
+    result.error = sum(abs((result.predict(r.x) or 0) - r.y) for r in test) / sum(r.y for r in test)
+    if result.error > .15:
+        return None
+    streaks = defaultdict(list)
+    for r in rows:
+        prediction = result.predict(r.x)
+        streak = streaks[r.account]
+        if not prediction or abs(r.y / prediction - 1) <= .3:
+            streak.clear()
+            continue
+        streak.append(r.start)
+        if len(streak) == 3:
+            result.isolated.setdefault(r.account, streak[0])
+    return result if len(result.isolated) <= 1 else None
+
+
 def calibrate(windows):
     rates = {}
+    missing = []
     for key, rows in samples(windows).items():
         periods = []
         for group in segments(rows):
@@ -223,9 +271,25 @@ def calibrate(windows):
             rate = stable_fit(group)
             if rate:
                 rate.start = start
-            # Keep unsuccessful periods too: never extend an old rate across a cut.
+            else:
+                missing.append((key, group, periods, len(periods)))
             periods.append((start, rate))
         rates[key] = periods
+    # A donor must be an independent direct fit for the identical model and
+    # service variant. Pick by training support, never by target test error.
+    for (tier, model), group, periods, i in missing:
+        donors = [(rate.train, plan, rate) for (plan, name), history in rates.items()
+                  if name == model and plan != tier for _, rate in history
+                  if rate and not rate.mix and not rate.shape_from
+                  and rate.start < group[-1].end and rate.end >= periods[i][0]]
+        if donors:
+            _, source, donor = max(donors, key=lambda item: item[:2])
+            rate = scaled_fit(group, source, donor)
+            if rate:
+                # Never borrow a shape across a source segment boundary.
+                if any(donor.start < cut <= group[-1].end for cut, _ in rates[source, model]):
+                    continue
+                periods[i] = (periods[i][0], rate)
     return rates
 
 
@@ -235,10 +299,35 @@ def lookup(rates, tier, req, account=None):
         if req.time >= start:
             if rate and account in rate.isolated and req.time >= rate.isolated[account]:
                 return start, None
-            if rate and req.time <= rate.end + DAY:
-                return start, rate.predict(req.tokens)
+            if rate and rate.start <= req.time <= rate.end + DAY:
+                return max(start, rate.start), rate.predict(req.tokens)
             return start, None
     return None, None
+
+
+def mixed_weights(w, rates, predictions):
+    """Bound the influence of uncalibrated models in a closed window.
+    Proxy weights are for sharing only, never a prediction or conversion.
+    """
+    if not all(sum(r.tokens) for r in w.work):
+        return None
+    models = {r.model for r, p in zip(w.work, predictions) if p}
+    if len(models) != 1:
+        return None
+    model = next(iter(models))
+    weights = []
+    unknown = 0
+    for r, p in zip(w.work, predictions):
+        if not p:
+            if (w.tier, r.model) in rates or ' / ' in r.model or ' / ' in model:
+                return None
+            proxy = Request(r.time, r.user, model, r.tokens)
+            _, p = lookup(rates, w.tier, proxy, w.account)
+            if not p:
+                return None
+            unknown += p
+        weights.append(p)
+    return weights if unknown <= .05 * sum(weights) else None
 
 
 def allocate(w, rates):
@@ -252,25 +341,43 @@ def allocate(w, rates):
     basis = 'shared' if multiple else 'observed'
     if w.delta is None:
         basis = 'provisional'
-    elif w.work and all(predictions):
-        expected = sum(predictions)
-        # Do not distribute unexplained excess, e.g. concurrent off-platform use.
-        if w.delta > expected * 1.3 + 1:
-            available = expected
-    elif w.delta > 8 or len({r.model for r in w.work}) > 1:
-        available = 0
     elif w.work:
-        # With one owner relative weights only affect time buckets. Even
-        # before calibration, proportional token vectors on the same model
-        # have known relative work for any linear component weights.
-        predictions = [sum(r.tokens) for r in w.work]
-        if multiple:
-            profiles = {tuple(round(x / total, 6) for x in r.tokens)
-                        for r, total in zip(w.work, predictions) if total}
-            if len(profiles) != 1:
-                available = 0
+        mixed = len({r.model for r in w.work}) > 1
+        proxy = None
+        if mixed and not all(predictions) and w.delta <= 8:
+            proxy = mixed_weights(w, rates, predictions)
+        if all(predictions) or proxy:
+            if proxy:
+                predictions = proxy
+                basis = 'approximate' if multiple else 'single_mixed'
+            expected = sum(predictions)
+            if w.delta > expected * 1.3 + 1:
+                available = expected
+        elif w.delta > 8:
+            available = 0
+        else:
+            # A single owner needs no model rate for the window total.
+            # Time/model breakdown within the window remains approximate.
+            predictions = [sum(r.tokens) for r in w.work]
+            if multiple:
+                profiles = {tuple(round(x / total, 6) for x in r.tokens)
+                            for r, total in zip(w.work, predictions) if total}
+                if mixed or len(profiles) != 1:
+                    available = 0
+            elif mixed:
+                basis = 'single_mixed'
+    # When no credible shared weights exist, recover single-owner intervals
+    # between consecutive counter edges without subdividing calibration data.
+    if available == 0 and multiple and len(w.edges) > 1 and w.delta <= 8:
+        start, pct, pos = w.start, w.edges[-1][1] - w.delta, 0
+        for end, value, n in w.edges:
+            part = Window(w.account, w.tier, start, end, value-pct, w.work[pos:n])
+            yield from allocate(part, rates)
+            start, pct, pos = end, value, n
+        return
     denom = sum(p or 0 for p in predictions)
     assigned = 0.
+    pending = 'pending_edge' if w.delta is None else 'pending_shared' if multiple and w.delta <= 8 else 'pending'
     for r, (start, pred), weight in zip(w.work, weights, predictions):
         if w.delta is None:
             pct = pred
@@ -286,6 +393,6 @@ def allocate(w, rates):
             if ref:
                 equivalent = raw * ref / pred
                 start = max(start, ref_start)
-        yield r.time, r.user, r.model, start, basis if raw is not None else 'pending', 1, raw, equivalent
+        yield r.time, r.user, r.model, start, basis if raw is not None else pending, 1, raw, equivalent
     if w.delta and w.delta - assigned > 1e-8:
         yield w.end, None, '', None, 'unassigned', 0, (w.delta-assigned)/100, None

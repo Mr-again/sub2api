@@ -26,7 +26,7 @@ export interface WeeklyReport {
     account_id: number
     account: string
     model: string
-    basis: 'pending' | 'shared' | 'observed' | 'unassigned' | 'provisional'
+    basis: 'pending_edge' | 'pending_shared' | 'single_mixed' | 'approximate' | 'pending' | 'shared' | 'observed' | 'unassigned' | 'provisional'
     native: number | null
     equivalent: number | null
     requests: number

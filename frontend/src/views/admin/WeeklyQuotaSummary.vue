@@ -58,7 +58,8 @@ const updated = computed(() => props.report?.updated_at ? new Date(props.report.
     <div v-if="!loading && report && (total || report.details.length)" class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-gray-100 pt-3 text-xs dark:border-dark-700">
       <template v-if="total">
         <span v-for="tier in orderedTiers(total).slice(2)" :key="tier">{{ tierLabel(tier) }} · {{ amount(total.tiers[tier]) }}</span>
-        <span>{{ t('admin.dashboard.requests') }} {{ total.requests.toLocaleString() }}</span>
+        <span>{{ t('admin.dashboard.weekly.processed') }} {{ total.requests.toLocaleString() }}</span>
+        <span>{{ t('admin.dashboard.weekly.estimated') }} {{ (total.requests - total.pending).toLocaleString() }}</span>
         <span v-if="total.provisional">{{ t('admin.dashboard.weekly.provisional') }} {{ total.provisional }}</span>
         <span v-if="total.inferred">{{ t('admin.dashboard.weekly.inferred') }} {{ total.inferred }}</span>
         <details v-if="total.pending || total.unconverted" class="max-w-lg">
