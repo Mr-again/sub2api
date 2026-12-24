@@ -75,5 +75,6 @@ const updated = computed(() => props.report?.updated_at ? new Date(props.report.
       </button>
     </div>
     <div v-else-if="!loading && updated" class="mt-2 text-xs">{{ t('admin.dashboard.noDataAvailable') }}</div>
+    <slot v-if="expanded && !loading && !failed" />
   </section>
 </template>

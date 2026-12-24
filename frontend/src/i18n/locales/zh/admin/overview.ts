@@ -2,6 +2,7 @@ export default {
     // Dashboard
     dashboard: {
       weekly: {
+        metricsTitle: '自研指标',
         costTitle: '订阅成本估算',
         proCost: 'Pro 200 等值成本',
         modelCost: '模型用量估算成本',

@@ -341,6 +341,7 @@
               </div>
             </div>
           </div>
+          <DashboardCustomMetrics :start="startDate" :end="endDate" :grain="granularity" :refresh="metricsRefresh" />
         </div>
       </template>
     </div>
@@ -368,6 +369,7 @@ import Icon from '@/components/icons/Icon.vue'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import Select from '@/components/common/Select.vue'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
+import DashboardCustomMetrics from './DashboardCustomMetrics.vue'
 import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
 
@@ -751,7 +753,9 @@ const loadUserSpendingRanking = async () => {
   }
 }
 
+const metricsRefresh = ref(0)
 const loadDashboardStats = async () => {
+  metricsRefresh.value++
   await Promise.all([
     loadDashboardSnapshot(true),
     loadUsersTrend(),

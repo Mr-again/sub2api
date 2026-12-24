@@ -2,6 +2,7 @@ export default {
     // Dashboard
     dashboard: {
       weekly: {
+        metricsTitle: 'Custom metrics',
         costTitle: 'Estimated subscription cost',
         proCost: 'Pro 200 equivalent cost',
         modelCost: 'Token-model cost',

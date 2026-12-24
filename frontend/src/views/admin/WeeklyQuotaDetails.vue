@@ -10,7 +10,7 @@ const display = (s: string) => new Date(s).toLocaleString(undefined, {
 })
 </script>
 <template>
-  <section class="card p-4 text-xs text-gray-600 dark:text-gray-300">
+  <section class="mt-4 border-t pt-4 text-xs text-gray-600 dark:text-gray-300">
     <h3 class="mb-2 break-all text-sm font-semibold text-gray-900 dark:text-white">
       {{ current?.name || t('admin.dashboard.weekly.all') }} · {{ t('admin.dashboard.weekly.detail') }}
       <span class="ml-2 text-blue-600 dark:text-blue-400">{{ amount(current?.equivalent) }} {{ t('admin.dashboard.weekly.unit') }}</span>

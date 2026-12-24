@@ -5,7 +5,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import type { DashboardStats } from '@/types'
 import DashboardView from '../DashboardView.vue'
 
-const { getSnapshotV2, getUserUsageTrend, getUserSpendingRanking } = vi.hoisted(() => ({
+const { getWeeklyQuota, getSnapshotV2, getUserUsageTrend, getUserSpendingRanking } = vi.hoisted(() => ({
+  getWeeklyQuota: vi.fn(),
   getSnapshotV2: vi.fn(),
   getUserUsageTrend: vi.fn(),
   getUserSpendingRanking: vi.fn()
@@ -18,6 +19,7 @@ vi.mock('vue-chartjs', () => ({
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     dashboard: {
+      getWeeklyQuota,
       getSnapshotV2,
       getUserUsageTrend,
       getUserSpendingRanking
@@ -94,6 +96,7 @@ describe('admin DashboardView', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
 
+    getWeeklyQuota.mockReset().mockResolvedValue({ summary: null, details: [], ranking: [], top: [], trend: [] })
     getSnapshotV2.mockReset()
     getUserUsageTrend.mockReset()
     getUserSpendingRanking.mockReset()
@@ -143,8 +146,8 @@ describe('admin DashboardView', () => {
     expect(chart.props('data').datasets[0].data).toEqual([5])
   })
 
-  it('uses last 24 hours as default dashboard range', async () => {
-    mount(DashboardView, {
+  it('shares the dashboard date range and granularity with custom metrics', async () => {
+    const wrapper = mount(DashboardView, {
       global: {
         stubs: {
           AppLayout: { template: '<div><slot /></div>' },
@@ -164,11 +167,21 @@ describe('admin DashboardView', () => {
     const now = new Date()
     const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000)
 
+    expect(getWeeklyQuota).toHaveBeenCalledWith(expect.objectContaining({ start_date: formatLocalDate(yesterday), end_date: formatLocalDate(now), granularity: 'hour' }))
     expect(getSnapshotV2).toHaveBeenCalledTimes(1)
     expect(getSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({
       start_date: formatLocalDate(yesterday),
       end_date: formatLocalDate(now),
       granularity: 'hour'
     }))
+    const picker = wrapper.getComponent({ name: 'DateRangePicker' })
+    picker.vm.$emit('update:startDate', '2026-12-01')
+    picker.vm.$emit('update:endDate', '2026-12-10')
+    picker.vm.$emit('change', { startDate: '2026-12-01', endDate: '2026-12-10' })
+    await flushPromises()
+    expect(getWeeklyQuota).toHaveBeenLastCalledWith(expect.objectContaining({
+      start_date: '2026-12-01', end_date: '2026-12-10', granularity: 'day'
+    }))
+    expect(wrapper.get('#custom-metrics-title').element.closest('section')?.nextElementSibling).toBeNull()
   })
 })
