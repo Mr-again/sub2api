@@ -127,3 +127,8 @@ func TestFeishuValidation(t *testing.T) {
 	c.Webhook += "?redirect=1"
 	require.Error(t, c.Validate())
 }
+
+func TestFeishuReportText(t *testing.T) {
+	r := FeishuReport{Accounts: 28, Total: 161, Tiers: map[string]int{"pro": 7, "plus": 21}, Five: FeishuWindow{Available: 7.77}, Week: FeishuWindow{Available: 22.88}}
+	require.Equal(t, "OpenAI / OAuth\n开启调度 28 个：plus × 21 · pro × 7\n已折算总额度 161.00 单位\n5 小时：可用 7.77（4.8%）\n7 天：可用 22.88（14.2%）", r.Text())
+}

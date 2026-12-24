@@ -286,21 +286,20 @@ func (r FeishuReport) Text() string {
 		tiers = append(tiers, fmt.Sprintf("%s × %d", k, n))
 	}
 	sort.Strings(tiers)
-	lines := []string{fmt.Sprintf("OpenAI / OAuth · 开启调度 %d 个 · 异常状态 %d 个", r.Accounts, r.Blocked), fmt.Sprintf("已折算总额度 %.2f 单位 · 缺比例 %d 个", r.Total, r.Unweighted)}
+	accounts := fmt.Sprintf("开启调度 %d 个", r.Accounts)
+	if len(tiers) > 0 {
+		accounts += "：" + strings.Join(tiers, " · ")
+	}
+	lines := []string{"OpenAI / OAuth", accounts, fmt.Sprintf("已折算总额度 %.2f 单位", r.Total)}
 	for _, v := range []struct {
 		name string
 		w    FeishuWindow
 	}{{"5 小时", r.Five}, {"7 天", r.Week}} {
 		pct := "—"
-		used := "—"
 		if r.Total > 0 {
 			pct = fmt.Sprintf("%.1f%%", 100*v.w.Available/r.Total)
-			used = fmt.Sprintf("%.1f%%", 100*v.w.Used/r.Total)
 		}
-		lines = append(lines, fmt.Sprintf("%s：已确认使用 %.2f（%s），可用 %.2f（%s），不可用或缺数据 %d 个", v.name, v.w.Used, used, v.w.Available, pct, v.w.Missing))
-	}
-	if len(tiers) > 0 {
-		lines = append(lines, strings.Join(tiers, " · "))
+		lines = append(lines, fmt.Sprintf("%s：可用 %.2f（%s）", v.name, v.w.Available, pct))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -414,7 +413,7 @@ func (s *FeishuService) run(ctx context.Context) error {
 	}
 	var results []string
 	send := func(title, color string) bool {
-		err := feishuSend(ctx, c, title, r.Text()+"\n"+now.Format("2006-01-02 15:04 MST"), color)
+		err := feishuSend(ctx, c, title, r.Text(), color)
 		result := title + " 已送达"
 		if err != nil {
 			result = title + " " + err.Error()

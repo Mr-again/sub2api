@@ -18,13 +18,12 @@
       <div class="flex items-center justify-between gap-4"><span>OpenAI / OAuth（主额度）</span><Toggle v-model="cfg.OpenAIOAuth" aria-label="监控 OpenAI OAuth 主额度" /></div>
       <p class="text-sm text-gray-600 dark:text-gray-400">仅统计开启调度的账号。隔离、异常或取数失败的账号可用额度按零计算。5 小时与 7 天分别统计。</p>
       </div><div class="space-y-3"><h3 class="font-semibold">账号档位换算</h3>
-      <p class="text-sm text-gray-600 dark:text-gray-400">以所选基准档位的满额为 1 单位，为各档填写相对额度。缺比例的账号会列在预览和日报中；补齐后才会判断扩容告警。</p>
+      <p class="text-sm text-gray-600 dark:text-gray-400">以所选基准档位的满额为 1 单位，为各档填写相对额度。所有档位都配置比例后才会判断扩容告警。</p>
       <div v-for="(row,i) in tiers" :key="i" class="flex flex-wrap items-center gap-2">
-        <input v-model.trim="row.name" list="feishu-plans" class="input max-w-48" aria-label="档位" placeholder="档位标识" />
+        <Select v-model="row.name" class="w-48 max-w-full" aria-label="档位" placeholder="选择档位" :options="planOptions" searchable creatable creatable-prefix="使用标识" />
         <input v-model.number="row.weight" class="input max-w-32" type="number" min="0.000001" step="any" aria-label="满额单位数" />
         <span>单位</span><button type="button" class="btn btn-secondary" @click="tiers.splice(i,1)">移除</button>
       </div>
-      <datalist id="feishu-plans"><option value="plus">Plus</option><option value="prolite">Pro 100</option><option value="pro">Pro 200</option><option value="promax">Pro 500</option></datalist>
       <button type="button" class="btn btn-secondary" @click="tiers.push({name:'',weight:1})">添加档位</button>
       </div><div class="space-y-3 border-t border-gray-200 pt-5 dark:border-dark-600">
         <div class="flex items-center justify-between gap-4"><h3 class="font-semibold">每日额度卡片</h3><Toggle v-model="cfg.Daily" aria-label="每日额度卡片" /></div><div class="grid gap-4 sm:grid-cols-2">
@@ -54,6 +53,7 @@
 import { onMounted, ref } from 'vue'
 import { apiClient } from '@/api/client'
 import Select from '@/components/common/Select.vue'
+import { openAIPlanTypeLabel } from '@/utils/planType'
 import Toggle from '@/components/common/Toggle.vue'
 import { extractApiErrorMessage } from '@/utils/apiError'
 
@@ -62,6 +62,7 @@ interface Config {
   Alert:boolean; Window:string; Low:number; Recovery:number; Interval:number; Weights:Record<string,number>
 }
 interface Settings { Config:Config; HasWebhook:boolean; HasSecret:boolean; Delivery:string }
+const planOptions = ['plus', 'prolite', 'pro', 'promax'].map(value => ({ value, label: openAIPlanTypeLabel(value) }))
 const base='/admin/accounts/feishu'
 const cfg=ref<Config>(), tiers=ref<{name:string;weight:number}[]>([])
 const hasWebhook=ref(false),hasSecret=ref(false),clearSecret=ref(false),busy=ref(false)
