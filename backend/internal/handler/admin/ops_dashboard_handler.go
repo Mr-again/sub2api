@@ -210,7 +210,11 @@ func (h *OpsHandler) GetDashboardEgress(c *gin.Context) {
 		filter.GroupID = &id
 	}
 
-	bucketSeconds := pickThroughputBucketSeconds(endTime.Sub(startTime))
+	window := endTime.Sub(startTime)
+	bucketSeconds := pickThroughputBucketSeconds(window)
+	if window > 12*time.Hour {
+		bucketSeconds = 3600
+	}
 	dim := c.DefaultQuery("dimension", "ip")
 	switch dim {
 	case "ip", "account", "proxy", "model", "logs":

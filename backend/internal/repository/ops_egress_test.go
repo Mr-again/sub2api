@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,20 +24,30 @@ func TestOpsEgressAttempts(t *testing.T) {
 	h := &httpUpstreamService{}
 	h.exits.routes = map[[32]byte]exitEntry{sha256.Sum256(nil): {ip: "203.0.113.15", refresh: time.Now().Add(time.Hour)}}
 	require.Nil(t, h.beginEgress(req, 7, ""))
-	for _, id := range []int64{1, 2, 3} {
+	for _, id := range []int64{1, 2, 3, 4} {
 		service.SelectEgress(ctx, &service.Account{ID: id, Platform: "openai"}, 42, "m")
 		status := 429
 		if id == 3 {
 			status = 200
 		}
-		h.beginEgress(req, id, "")(&http.Response{StatusCode: status})
+		body := `{"error":{"code":"rate_limit_exceeded"}}`
+		if id == 4 {
+			body = `{"error":{"message":"The usage limit has been reached"}}`
+		}
+		resp := &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}
+		h.beginEgress(req, id, "")(resp)
+		got, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		require.Equal(t, body, string(got))
+		require.NoError(t, resp.Body.Close())
 	}
-	require.Len(t, r.egress.rows, 3)
+	require.Len(t, r.egress.rows, 4)
 	for k, m := range r.egress.rows {
 		require.Equal(t, "203.0.113.15", k.IP)
 		require.EqualValues(t, 42, k.GroupID)
 		require.EqualValues(t, 1, m.Attempts)
-		require.Equal(t, k.AccountID != 3, m.Limited == 1)
+		require.Equal(t, k.AccountID <= 2, m.Limited == 1)
+		require.Equal(t, k.AccountID <= 2, m.Last429 != nil)
 	}
 }
 
@@ -95,7 +107,9 @@ func TestOpsEgressPostgres(t *testing.T) {
 		require.Len(t, detail.Rows, n)
 		require.EqualValues(t, 15, detail.Summary.Attempts)
 	}
-	_, err = db.Exec(`INSERT INTO ops_error_logs VALUES(1,'req',now(),'openai',1,'[{"upstream_status_code":429,"egress_ip":"203.0.113.1"},{"upstream_status_code":500}]')`)
+	_, err = db.Exec(`INSERT INTO ops_error_logs VALUES
+	 (1,'req',now(),'openai',1,'[{"upstream_status_code":429,"egress_ip":"203.0.113.1"},{"upstream_status_code":429,"egress_ip":"203.0.113.1","message":"The usage limit has been reached"}]'),
+	 (2,'quota',now(),'openai',1,'[{"upstream_status_code":429,"egress_ip":"203.0.113.1","detail":"usage_limit_reached"}]')`)
 	require.NoError(t, err)
 	logs, err := r.ReadEgress(context.Background(), f, "logs", "203.0.113.1", 60)
 	require.NoError(t, err)

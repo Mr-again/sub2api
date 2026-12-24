@@ -10,7 +10,7 @@ const props = defineProps<{ params: Record<string, unknown>; refresh: number; ip
 const emit = defineEmits<{ select: [ip: string]; openLog: [id: number] }>()
 const { t } = useI18n()
 const label = (key: string) => t('admin.ops.egress.' + key)
-const dimensions: EgressDimension[] = props.ip ? ['account', 'model', 'proxy', 'logs'] : ['ip', 'proxy', 'account', 'model']
+const dimensions: EgressDimension[] = props.ip ? ['account', 'logs'] : ['ip', 'account']
 const dimension = ref<EgressDimension>(dimensions[0])
 const report = ref<EgressReport>()
 const failed = ref(false)
@@ -42,8 +42,6 @@ const percent = (n: number, total: number) => total ? (100 * n / total).toFixed(
 const exitName = (ip: string) => ip === 'unknown' ? label('unknown') : ip
 function name(row: EgressRow) {
   if (dimension.value === 'ip') return exitName(row.key)
-  if (dimension.value === 'proxy' && row.key === '0') return label('direct')
-  if (dimension.value === 'model') return row.name || '—'
   return (row.name || '—') + ' · #' + row.key
 }
 const summary = computed(() => {
@@ -66,14 +64,16 @@ const chart = computed(() => {
   const groups = new Map<string, Map<number, number>>()
   for (const p of r.trend) {
     if (!groups.has(p.ip)) groups.set(p.ip, new Map())
-    groups.get(p.ip)?.set(Date.parse(p.time), rate.value ? Number((100 * p.limited / p.attempts).toFixed(2)) : p.limited)
+    const value = rate.value && p.attempts > 0 ? Number((100 * p.limited / p.attempts).toFixed(2)) : p.limited
+    groups.get(p.ip)?.set(Date.parse(p.time), value)
   }
   const format = new Intl.DateTimeFormat(undefined, { ...(ticks.length * step > 86400000 ? { month: 'numeric', day: 'numeric' } : {}), hour: '2-digit', minute: '2-digit' })
   return {
     labels: ticks.map(ts => format.format(ts)),
     datasets: Array.from(groups, ([ip, values], i) => ({
-      label: exitName(ip), data: ticks.map(ts => values.get(ts) ?? null),
-      borderColor: palette[i], backgroundColor: palette[i], borderWidth: 2, pointRadius: 2, pointHoverRadius: 4
+      label: exitName(ip), data: ticks.map(ts => values.get(ts) ?? 0),
+      borderColor: palette[i], backgroundColor: palette[i], borderWidth: 2,
+      pointRadius: r.bucket >= 3600 && ticks.length > 1 ? 0 : 2, pointHoverRadius: 4
     }))
   }
 })

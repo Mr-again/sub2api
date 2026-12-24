@@ -25,8 +25,10 @@ describe('OpsEgressReport', () => {
     await first.get('button').trigger('click')
     expect(view.emitted('select')).toEqual([[row.key]])
     expect(view.text()).toContain('admin.ops.egress.unknown')
-    await view.findAll('button')[1].trigger('click')
-    expect(getEgress).toHaveBeenLastCalledWith({ group_id: 3, dimension: 'proxy' }, expect.anything())
+    const tabs = view.findAll('button[aria-pressed]')
+    expect(tabs.map(tab => tab.text())).toEqual(['admin.ops.egress.ip', 'admin.ops.egress.account'])
+    await tabs[1].trigger('click')
+    expect(getEgress).toHaveBeenLastCalledWith({ group_id: 3, dimension: 'account' }, expect.anything())
     view.unmount()
   })
 

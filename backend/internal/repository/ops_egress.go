@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -100,8 +102,12 @@ func (s *httpUpstreamService) beginEgress(req *http.Request, id int64, route str
 		case resp == nil:
 			m.Other = 1
 		case resp.StatusCode == 429:
-			m.Limited = 1
-			m.Last429 = &now
+			if egressUsageLimitReached(resp) {
+				m.Other = 1
+			} else {
+				m.Limited = 1
+				m.Last429 = &now
+			}
 		case resp.StatusCode == 529:
 			m.Overloaded = 1
 		case resp.StatusCode >= 400:
@@ -109,6 +115,24 @@ func (s *httpUpstreamService) beginEgress(req *http.Request, id int64, route str
 		}
 		store.RecordEgress(m)
 	}
+}
+
+// Shared with the per-attempt log predicate. Ordinary rate_limit_exceeded
+// responses can still indicate throttling, so that code alone is insufficient.
+const egressUsageLimitPattern = `(^|[^[:alnum:]_])(the usage limit has been reached|usage_limit_reached)($|[^[:alnum:]_])`
+
+var egressUsageLimitRE = regexp.MustCompile("(?i)" + egressUsageLimitPattern)
+
+func egressUsageLimitReached(resp *http.Response) bool {
+	if resp.Body == nil || resp.Body == http.NoBody {
+		return false
+	}
+	// Inspect a bounded prefix and replay it, including any pending read error.
+	const limit = 16 << 10
+	reader := bufio.NewReaderSize(resp.Body, limit)
+	resp.Body = &prefixedReadCloser{Reader: reader, Closer: resp.Body}
+	prefix, _ := reader.Peek(limit)
+	return egressUsageLimitRE.Match(prefix)
 }
 
 type egressBuffer struct {
@@ -312,9 +336,10 @@ func (r *opsRepository) readEgressLogs(ctx context.Context, f *service.OpsDashbo
  AND ($3::bigint=0 OR group_id=$3)
  AND EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(upstream_errors)='array' THEN upstream_errors ELSE '[]'::jsonb END) ev
  WHERE ev->>'upstream_status_code'='429'
+ AND concat_ws(' ',ev->>'message',ev->>'detail',ev->>'upstream_response_body',ev->>'reason') !~* $6
  AND ($4='' OR coalesce(nullif(ev->>'platform',''),e.platform)=$4)
  AND coalesce(nullif(ev->>'egress_ip',''),'unknown')=$5)
- ORDER BY created_at DESC,id DESC LIMIT 50`, f.StartTime, f.EndTime, group, f.Platform, ip)
+ ORDER BY created_at DESC,id DESC LIMIT 50`, f.StartTime, f.EndTime, group, f.Platform, ip, egressUsageLimitPattern)
 	if err != nil {
 		return nil, err
 	}

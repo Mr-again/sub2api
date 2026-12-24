@@ -92,7 +92,6 @@
         v-if="opsEnabled && !(loading && !hasLoadedOnce)"
         :params="buildApiParams()"
         :refresh="dashboardRefreshToken"
-        @open-log="openEgressLog"
       />
 
       <!-- Row: Token Stats -->
@@ -484,10 +483,6 @@ function handleOpenRequestDetails(preset?: OpsRequestDetailsPreset) {
 }
 
 const trendFilter = ref<{ code?: number | 'nonLimit'; excluded?: boolean; start?: string; end?: string }>({})
-function openEgressLog(id: number) {
-  errorDetailsType.value = 'upstream'
-  openError(id)
-}
 function drillTrend(index: number, start?: string, end?: string) {
   if (index === 2 && !start) {
     document.getElementById('ops-egress')?.scrollIntoView({ behavior: 'smooth' })
