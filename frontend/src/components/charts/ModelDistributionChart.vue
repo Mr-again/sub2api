@@ -1,8 +1,10 @@
 <template>
-  <div class="card min-w-0 p-4">
-    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+  <div class="card p-4">
+    <div class="mb-4 flex items-center justify-between gap-3">
       <h3 class="text-sm font-semibold text-gray-900 dark:text-white">
-        {{ t(viewTitles[activeView]) }}
+        {{ !enableRankingView || activeView === 'model_distribution'
+          ? t('admin.dashboard.modelDistribution')
+          : t('admin.dashboard.spendingRankingTitle') }}
       </h3>
       <div class="flex flex-wrap items-center justify-end gap-2">
         <div
@@ -65,7 +67,7 @@
             {{ t('admin.dashboard.metricActualCost') }}
           </button>
         </div>
-        <div v-if="enableRankingView" class="inline-flex flex-wrap rounded-lg bg-gray-100 p-1 dark:bg-dark-800">
+        <div v-if="enableRankingView" class="inline-flex rounded-lg bg-gray-100 p-1 dark:bg-dark-800">
           <button
             type="button"
             class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
@@ -89,18 +91,6 @@
             @click="activeView = 'spending_ranking'"
           >
             {{ t('admin.dashboard.viewSpendingRanking') }}
-          </button>
-          <button
-            v-if="$slots.weekly"
-            type="button"
-            class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
-            :class="activeView === 'weekly'
-              ? 'bg-white text-gray-900 shadow-sm dark:bg-dark-700 dark:text-white'
-              : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'"
-            :aria-pressed="activeView === 'weekly'"
-            @click="activeView = 'weekly'"
-          >
-            {{ t('admin.dashboard.weekly.rank') }}
           </button>
         </div>
       </div>
@@ -183,7 +173,6 @@
       {{ t('admin.dashboard.noDataAvailable') }}
     </div>
 
-    <slot v-else-if="activeView === 'weekly'" name="weekly" />
     <div v-else-if="rankingLoading" class="flex h-48 items-center justify-center">
       <LoadingSpinner />
     </div>
@@ -254,7 +243,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
 import { Doughnut } from 'vue-chartjs'
@@ -342,20 +331,13 @@ const toggleBreakdown = async (type: string, id: string) => {
 const emit = defineEmits<{
   'update:metric': [value: DistributionMetric]
   'update:source': [value: ModelSource]
-  'weekly-view': [enabled: boolean]
   'ranking-click': [item: UserSpendingRankingItem]
 }>()
 
 const enableRankingView = computed(() => props.enableRankingView)
 const showAccountCost = computed(() => props.showAccountCost)
 const distributionColspan = computed(() => showAccountCost.value ? 6 : 5)
-const viewTitles = {
-  model_distribution: 'admin.dashboard.modelDistribution',
-  spending_ranking: 'admin.dashboard.spendingRankingTitle',
-  weekly: 'admin.dashboard.weekly.rank'
-}
-const activeView = ref<keyof typeof viewTitles>('model_distribution')
-watch(activeView, view => emit('weekly-view', view === 'weekly'))
+const activeView = ref<'model_distribution' | 'spending_ranking'>('model_distribution')
 
 const chartColors = [
   '#3b82f6',

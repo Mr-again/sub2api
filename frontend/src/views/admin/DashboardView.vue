@@ -297,12 +297,6 @@
             </div>
           </div>
 
-          <WeeklyQuotaSummary
-            :report="weekly" :expanded="detailsOpen" :failed="quotaFailed" :loading="quotaLoading"
-            @toggle="detailsOpen = !detailsOpen"
-          />
-          <WeeklyQuotaCosts v-if="weekly && quotaScope && !quotaLoading && !quotaFailed" :report="weekly" :total="quotaScope" />
-
           <!-- Charts Grid -->
           <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <ModelDistributionChart
@@ -318,33 +312,24 @@
               :start-date="startDate"
               :end-date="endDate"
               @ranking-click="goToUserUsage"
-              @weekly-view="setWeeklyView"
-            >
-              <template #weekly>
-                <WeeklyQuotaRanking :report="weekly" :loading="quotaLoading" :failed="quotaFailed"
-                  :selected="quotaUser" @select="selectQuotaUser" />
-              </template>
-            </ModelDistributionChart>
-            <WeeklyQuotaTrend v-if="weeklyView" :report="weekly" :loading="quotaLoading"
-              :user="quotaUser ? quotaScope?.name : undefined" @back="selectQuotaUser()" />
-            <TokenUsageTrend v-else :trend-data="trendData" :loading="chartsLoading" />
+            />
+            <TokenUsageTrend :trend-data="trendData" :loading="chartsLoading" />
           </div>
-          <WeeklyQuotaDetails v-if="weekly && detailsOpen && !quotaLoading" :report="weekly" :current="quotaScope" />
 
           <!-- User Usage Trend (Full Width) -->
           <div class="card p-4">
-            <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div class="mb-4 flex items-center justify-between gap-3">
               <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('admin.dashboard.recentUsage') }} (Top 12)</h3>
               <div class="flex gap-1" role="group" :aria-label="t('admin.dashboard.recentUsage')">
-                <button v-for="metric in trendMetrics" :key="metric" type="button"
+                <button v-for="metric in (['tokens', 'actual_cost'] as const)" :key="metric" type="button"
                   class="rounded px-2 py-1 text-xs" :class="userTrendMetric === metric ? 'bg-blue-600 text-white' : 'text-gray-600 dark:text-gray-300'"
                   :aria-pressed="userTrendMetric === metric" @click="setUserTrendMetric(metric)">
-                  {{ t(trendLabels[metric]) }}
+                  {{ t(metric === 'tokens' ? 'admin.dashboard.tokens' : 'admin.dashboard.actualSpending') }}
                 </button>
               </div>
             </div>
             <div class="h-64">
-              <div v-if="userTrendMetric === 'weekly' ? quotaLoading : userTrendLoading" class="flex h-full items-center justify-center">
+              <div v-if="userTrendLoading" class="flex h-full items-center justify-center">
                 <LoadingSpinner size="md" />
               </div>
               <Line v-else-if="userTrendChartData" :data="userTrendChartData" :options="lineOptions" />
@@ -382,12 +367,6 @@ import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import Icon from '@/components/icons/Icon.vue'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import Select from '@/components/common/Select.vue'
-import WeeklyQuotaSummary from './WeeklyQuotaSummary.vue'
-import WeeklyQuotaCosts from './WeeklyQuotaCosts.vue'
-import WeeklyQuotaRanking from './WeeklyQuotaRanking.vue'
-import WeeklyQuotaTrend from './WeeklyQuotaTrend.vue'
-import WeeklyQuotaDetails from './WeeklyQuotaDetails.vue'
-import { amount, useWeeklyQuota } from './weeklyQuota'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
 import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
@@ -429,14 +408,7 @@ const rankingError = ref(false)
 const trendData = ref<TrendDataPoint[]>([])
 const modelStats = ref<ModelStat[]>([])
 const userTrend = ref<UserUsageTrendPoint[]>([])
-const trendMetrics = ['tokens', 'actual_cost', 'weekly'] as const
-type TrendMetric = typeof trendMetrics[number]
-const trendLabels = {
-  tokens: 'admin.dashboard.tokens',
-  actual_cost: 'admin.dashboard.actualSpending',
-  weekly: 'admin.dashboard.weekly.equivalent'
-}
-const userTrendMetric = ref<TrendMetric>('tokens')
+const userTrendMetric = ref<'tokens' | 'actual_cost'>('tokens')
 const rankingItems = ref<UserSpendingRankingItem[]>([])
 const rankingTotalActualCost = ref(0)
 const rankingTotalRequests = ref(0)
@@ -465,11 +437,6 @@ const granularity = ref<'day' | 'hour'>('hour')
 const defaultRange = getLast24HoursRangeDates()
 const startDate = ref(defaultRange.start)
 const endDate = ref(defaultRange.end)
-
-const {
-  report: weekly, selected: quotaUser, active: weeklyView, current: quotaScope, failed: quotaFailed,
-  expanded: detailsOpen, loading: quotaLoading, select: selectQuotaUser, load: loadWeekly, setView: setWeeklyView
-} = useWeeklyQuota(startDate, endDate, granularity)
 
 // Granularity options for Select component
 const granularityOptions = computed(() => [
@@ -551,8 +518,7 @@ const lineOptions = computed(() => ({
 
 // User trend chart data
 const userTrendChartData = computed(() => {
-  const isWeekly = userTrendMetric.value === 'weekly'
-  if (isWeekly ? !weekly.value?.top.length : !userTrend.value?.length) return null
+  if (!userTrend.value?.length) return null
 
   const getDisplayName = (point: UserUsageTrendPoint): string => {
     const username = point.username?.trim()
@@ -569,22 +535,17 @@ const userTrendChartData = computed(() => {
   }
 
   // Group by user_id to avoid merging different users with the same display name
-  const userGroups = new Map<number, { name: string; data: Map<string, number | null> }>()
+  const userGroups = new Map<number, { name: string; data: Map<string, number> }>()
   const allDates = new Set<string>()
 
-  const points = isWeekly
-    ? weekly.value?.top.map(p => ({ id: p.user_id, name: p.name, date: p.date, value: p.equivalent }))
-    : userTrend.value.map(p => ({
-        id: p.user_id, name: getDisplayName(p), date: p.date,
-        value: userTrendMetric.value === 'tokens' ? p.tokens : p.actual_cost
-      }))
-  for (const point of points ?? []) {
+  userTrend.value.forEach((point) => {
     allDates.add(point.date)
-    if (!userGroups.has(point.id)) {
-      userGroups.set(point.id, { name: point.name, data: new Map() })
+    const key = point.user_id
+    if (!userGroups.has(key)) {
+      userGroups.set(key, { name: getDisplayName(point), data: new Map() })
     }
-    userGroups.get(point.id)!.data.set(point.date, point.value)
-  }
+    userGroups.get(key)!.data.set(point.date, userTrendMetric.value === 'tokens' ? point.tokens : point.actual_cost)
+  })
 
   const sortedDates = Array.from(allDates).sort()
   const colors = [
@@ -604,7 +565,7 @@ const userTrendChartData = computed(() => {
 
   const datasets = Array.from(userGroups.values()).map((group, idx) => ({
     label: group.name,
-    data: sortedDates.map((date) => group.data.has(date) ? group.data.get(date)! : 0),
+    data: sortedDates.map((date) => group.data.get(date) || 0),
     borderColor: colors[idx % colors.length],
     backgroundColor: `${colors[idx % colors.length]}20`,
     fill: false,
@@ -618,10 +579,8 @@ const userTrendChartData = computed(() => {
 })
 
 // Format helpers
-const formatUserTrendValue = (value: number): string => {
-  if (userTrendMetric.value === 'weekly') return amount(value)
-  return userTrendMetric.value === 'tokens' ? formatTokens(value) : `$${formatCost(value)}`
-}
+const formatUserTrendValue = (value: number): string =>
+  userTrendMetric.value === 'tokens' ? formatTokens(value) : `$${formatCost(value)}`
 
 const formatTokens = (value: number | undefined): string => {
   if (value === undefined || value === null) return '0'
@@ -731,7 +690,7 @@ const loadDashboardSnapshot = async (includeStats: boolean) => {
   }
 }
 
-const setUserTrendMetric = (metric: TrendMetric) => {
+const setUserTrendMetric = (metric: 'tokens' | 'actual_cost') => {
   if (userTrendMetric.value === metric) return
   userTrendMetric.value = metric
   userTrend.value = []
@@ -740,10 +699,6 @@ const setUserTrendMetric = (metric: TrendMetric) => {
 
 const loadUsersTrend = async () => {
   const currentSeq = ++usersTrendLoadSeq
-  if (userTrendMetric.value === 'weekly') {
-    userTrendLoading.value = false
-    return
-  }
   userTrendLoading.value = true
   try {
     const response = await adminAPI.dashboard.getUserUsageTrend({
@@ -800,8 +755,7 @@ const loadDashboardStats = async () => {
   await Promise.all([
     loadDashboardSnapshot(true),
     loadUsersTrend(),
-    loadUserSpendingRanking(),
-    loadWeekly(quotaUser.value)
+    loadUserSpendingRanking()
   ])
 }
 
@@ -809,8 +763,7 @@ const loadChartData = async () => {
   await Promise.all([
     loadDashboardSnapshot(false),
     loadUsersTrend(),
-    loadUserSpendingRanking(),
-    loadWeekly(quotaUser.value)
+    loadUserSpendingRanking()
   ])
 }
 
