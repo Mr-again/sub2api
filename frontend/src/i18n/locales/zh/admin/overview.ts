@@ -2,6 +2,17 @@ export default {
     // Dashboard
     dashboard: {
       weekly: {
+        costTitle: '订阅成本估算',
+        proCost: 'Pro 200 等值成本',
+        modelCost: '模型用量估算成本',
+        covered: '覆盖请求',
+        paired: '两种方法均覆盖的请求',
+        modelPrices: '分模型、档位与时段单价',
+        blendedPrice: '本期流量加权',
+        periodCost: '本期订阅估算成本', cacheShare: '缓存读取占比',
+        inputPrice: '非缓存输入', outputPrice: '输出', cacheReadPrice: '缓存读取', cacheWritePrice: '缓存写入',
+        tokenPriceHint: '单价单位为美元／百万 Token。缓存读取占比以已估价请求的全部 Token 为分母。分类单价来自同期拟合；仅有混合估值或该类无用量时显示 —。',
+        costMethod: '按 Pro $200/月、Plus $20/月，以月费 × 12 × 7 ÷ 365 摊为每周成本。等值法使用同期 Pro 200 折合份数；模型法按原档同期样本及输入、输出、缓存读写 Token 估算。两项用于对照，不相加。缺少可靠样本显示 —。金额按额度充分使用估值，不含闲置订阅成本。',
         title: '周额度估算',
         rank: '周额度榜',
         equivalent: '折合 Pro 200',

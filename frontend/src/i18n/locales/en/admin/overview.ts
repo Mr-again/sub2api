@@ -2,6 +2,17 @@ export default {
     // Dashboard
     dashboard: {
       weekly: {
+        costTitle: 'Estimated subscription cost',
+        proCost: 'Pro 200 equivalent cost',
+        modelCost: 'Token-model cost',
+        covered: 'Requests covered',
+        paired: 'Requests covered by both methods',
+        modelPrices: 'Prices by model, plan and period',
+        blendedPrice: 'Traffic-weighted price',
+        periodCost: 'Period subscription estimate', cacheShare: 'Cache read share',
+        inputPrice: 'Uncached input', outputPrice: 'Output', cacheReadPrice: 'Cache read', cacheWritePrice: 'Cache write',
+        tokenPriceHint: 'Prices are USD per million tokens. Cache read share uses all tokens in priced requests. Category prices are fitted for the period; a dash indicates a blended-only fit or no usage in that category.',
+        costMethod: 'Pro $200/month and Plus $20/month; weekly cost = monthly fee × 12 × 7 ÷ 365. Equivalent cost uses contemporaneous Pro 200 quota shares. Token-model cost uses the original plan’s period-specific fit and input, output, cache read and cache write tokens. Compare the estimates separately. A dash indicates unavailable data. Estimates assume full utilization and exclude idle subscription cost.',
         title: 'Weekly quota estimates',
         rank: 'Weekly quota',
         equivalent: 'Pro 200 equivalent',

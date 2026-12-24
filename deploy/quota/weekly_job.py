@@ -8,7 +8,7 @@ from itertools import groupby
 from pathlib import Path
 
 from analyze import db, save
-from weekly import DAY, Request, allocate, calibrate, windows
+from weekly import DAY, Request, allocate, calibrate, rate_at, windows
 
 
 def work_sql(start, end):
@@ -80,17 +80,32 @@ def collect(rows):
 
 def aggregate(data, inferred, rates, start, end):
     # Quarter-hour alignment also supports half- and quarter-hour time zones.
-    groups = defaultdict(lambda: [0, 0., 0.])
+    groups = defaultdict(lambda: [0, 0., 0., 0., 0., [0.] * 4, [0.] * 4])
     for w in data:
+        # allocate emits one row per request in order, plus zero-count residuals.
+        requests = iter(w.work)
         for ts, user, model, segment, basis, count, raw, eq in allocate(w, rates):
+            request = next(requests) if count else None
             if not start <= ts < end:
                 continue
+            rate_start, rate = rate_at(rates, w.tier, request, w.account) if request else (None, None)
+            prediction = rate.predict(request.tokens) if rate else None
             key = (int(ts//900)*900, w.account, user, w.tier, model, segment, basis,
-                   ts < inferred.get(w.account, 0), eq is not None)
+                   ts < inferred.get(w.account, 0), rate_start,
+                   (eq is not None, prediction is not None, bool(rate and rate.mix)))
             row = groups[key]
             row[0] += count
             row[1] = None if raw is None else row[1] + raw
             row[2] = None if eq is None else row[2] + eq
+            row[3] = None if prediction is None else row[3] + prediction / 100
+            row[4] = None if prediction is None else row[4] + sum(request.tokens)
+            if prediction is not None:
+                for i, tokens in enumerate(request.tokens):
+                    row[5][i] += tokens
+                    if not rate.mix:
+                        row[6][i] += tokens * rate.beta[i] / 100
+            if prediction is None or rate.mix:
+                row[6] = None
     return [[*k[:-1], *v] for k, v in groups.items()]
 
 
@@ -112,10 +127,12 @@ def publish(rows, rates, start, end, event_id, reason, retention):
     else:
         sql += f"UPDATE quota.hourly SET superseded_by={version} WHERE {scope};"
     for i in range(0, len(rows), 500):
-        sql += save('hourly(run_id,bucket,account_id,user_id,tier,model,segment,basis,inferred,requests,native,equivalent)',
+        sql += save('hourly(run_id,bucket,account_id,user_id,tier,model,segment,basis,inferred,model_segment,requests,native,equivalent,predicted_native,priced_mtokens,token_mix,token_native)',
                     f"""{version},to_timestamp((a->>0)::float8),(a->>1)::bigint,(a->>2)::bigint,
                     a->>3,a->>4,to_timestamp((a->>5)::float8),a->>6,(a->>7)::boolean,
-                    (a->>8)::int,(a->>9)::float8,(a->>10)::float8""", rows[i:i+500])
+                    to_timestamp((a->>8)::float8),(a->>9)::int,(a->>10)::float8,(a->>11)::float8,
+                    (a->>12)::float8,(a->>13)::float8,ARRAY(SELECT jsonb_array_elements_text(a->14)::float8),
+                    CASE WHEN jsonb_typeof(a->15)='array' THEN ARRAY(SELECT jsonb_array_elements_text(a->15)::float8) END""", rows[i:i+500])
     sql += f"""
     DELETE FROM quota.hourly WHERE bucket<to_timestamp({retention});
     DELETE FROM quota.runs r WHERE computed_at<now()-interval '1 day'

@@ -301,6 +301,7 @@
             :report="weekly" :expanded="detailsOpen" :failed="quotaFailed" :loading="quotaLoading"
             @toggle="detailsOpen = !detailsOpen"
           />
+          <WeeklyQuotaCosts v-if="weekly && quotaScope && !quotaLoading && !quotaFailed" :report="weekly" :total="quotaScope" />
 
           <!-- Charts Grid -->
           <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -382,6 +383,7 @@ import Icon from '@/components/icons/Icon.vue'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import Select from '@/components/common/Select.vue'
 import WeeklyQuotaSummary from './WeeklyQuotaSummary.vue'
+import WeeklyQuotaCosts from './WeeklyQuotaCosts.vue'
 import WeeklyQuotaRanking from './WeeklyQuotaRanking.vue'
 import WeeklyQuotaTrend from './WeeklyQuotaTrend.vue'
 import WeeklyQuotaDetails from './WeeklyQuotaDetails.vue'

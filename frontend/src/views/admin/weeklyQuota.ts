@@ -22,6 +22,11 @@ export function amount(value: number | null | undefined) {
   return value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })
 }
 
+export function usd(value: number | null | undefined) {
+  if (value == null) return '—'
+  return value > 0 && value < 0.0001 ? '<$0.0001' : '$' + amount(value)
+}
+
 export function useWeeklyQuota(start: Ref<string>, end: Ref<string>, granularity: Ref<'day' | 'hour'>) {
   const report = shallowRef<WeeklyReport>()
   const selected = ref<number>()

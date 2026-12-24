@@ -41,6 +41,9 @@ func TestWeeklyQuotaPostgres(t *testing.T) {
 	require.NoError(t, err)
 	exec(string(migration))
 	exec(string(migration))
+	modelCosts, err := os.ReadFile("../../migrations/258_weekly_model_estimates.sql")
+	require.NoError(t, err)
+	exec(string(modelCosts))
 	exec(`UPDATE accounts SET credentials='{"plan_type":"pro"}' WHERE id=1;
     UPDATE accounts SET credentials='{"plan_type":"pro-max"}' WHERE id=1;
     INSERT INTO accounts(id,name,credentials) VALUES(2,'two','{"plan_type":"pro_lite"}'),

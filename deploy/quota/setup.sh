@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 exec 9>/run/sub2api-quota-fit.lock
 flock -w 180 9
 python3 -B -m unittest
-cat ../../backend/migrations/253_codex_quota_observations.sql ../../backend/migrations/257_weekly_quota.sql install.sql | docker exec -i sub2api-postgres sh -c 'psql -Xq -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -'
+cat ../../backend/migrations/253_codex_quota_observations.sql ../../backend/migrations/257_weekly_quota.sql ../../backend/migrations/258_weekly_model_estimates.sql install.sql | docker exec -i sub2api-postgres sh -c 'psql -Xq -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -'
 install -d -m 750 /opt/sub2api/quota
 install -m 640 analyze.py weekly.py weekly_job.py tick.sql /opt/sub2api/quota/
 python3 weekly_job.py --tick

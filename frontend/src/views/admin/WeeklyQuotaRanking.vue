@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { WeeklyReport } from '@/api/admin/weeklyQuota'
-import { amount, nativeAmount, orderedTiers, tierLabel } from './weeklyQuota'
+import { amount, nativeAmount, orderedTiers, tierLabel, usd } from './weeklyQuota'
 
 const props = defineProps<{ report?: WeeklyReport; selected?: number; loading: boolean; failed: boolean }>()
 defineEmits<{ select: [id: number] }>()
@@ -21,6 +21,8 @@ const tiers = computed(() => orderedTiers(props.report?.summary))
           <th class="py-2 text-left">{{ t('admin.dashboard.spendingRankingUser') }}</th>
           <th v-for="tier in tiers" :key="tier" class="pl-3">{{ tierLabel(tier) }}</th>
           <th class="pl-3">{{ t('admin.dashboard.weekly.equivalent') }} ↓</th>
+          <th class="pl-3">{{ t('admin.dashboard.weekly.proCost') }}</th>
+          <th class="pl-3">{{ t('admin.dashboard.weekly.modelCost') }}</th>
         </tr>
       </thead>
       <tbody>
@@ -39,6 +41,8 @@ const tiers = computed(() => orderedTiers(props.report?.summary))
           </td>
           <td v-for="tier in tiers" :key="tier" class="pl-3">{{ nativeAmount(r, tier) }}</td>
           <td class="pl-3 font-semibold text-blue-600 dark:text-blue-400">{{ amount(r.equivalent) }}</td>
+          <td class="pl-3">{{ usd(r.pro_usd) }}</td>
+          <td class="pl-3">{{ usd(r.model_usd) }}</td>
         </tr>
       </tbody>
     </table>

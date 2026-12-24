@@ -149,7 +149,11 @@ describe('admin DashboardView', () => {
   it('uses independent quota leaders and keeps pending gaps distinct from zero', async () => {
     getWeeklyQuota.mockResolvedValue({
       updated_at: new Date().toISOString(),
-      summary: { tiers: { plus: 2, pro: 0.5 }, requests: 100, equivalent: 0.6, pending: 2, unconverted: 3 },
+      summary: { tiers: { plus: 2, pro: 0.5 }, requests: 100, equivalent: 0.6, pending: 2, unconverted: 3,
+        pro_usd: 27.62, model_usd: 23.38, model_requests: 80, paired_requests: 77,
+        paired_pro_usd: 22, paired_model_usd: 21 },
+      model_prices: [{ tier: 'plus', model: 'sample-model', model_segment: null, requests: 20,
+        priced: 0, usd: null, usd_per_million: null }],
       ranking: [], details: [], trend: [],
       top: [
         { user_id: 20, name: 'Quota leader', date: '2026-01-01', equivalent: 0.6 },
@@ -164,6 +168,13 @@ describe('admin DashboardView', () => {
     })
     await flushPromises()
     expect(wrapper.text()).toContain('95.0%')
+    const costs = wrapper.getComponent({ name: 'WeeklyQuotaCosts' })
+    expect(costs.text()).toContain('$27.62')
+    expect(costs.text()).toContain('$23.38')
+    expect(costs.text()).toContain('80 / 100')
+    expect(costs.text()).toContain('(77)')
+    expect(costs.get('tbody tr').text()).toContain('0 / 20')
+    expect(costs.get('tbody tr').text()).toContain('—')
     expect(wrapper.text()).toContain('admin.dashboard.weekly.pending 2')
     expect(wrapper.text()).toContain('admin.dashboard.weekly.unconverted 3')
     await wrapper.findAll('button').find(b => b.text() === 'admin.dashboard.weekly.equivalent')!.trigger('click')

@@ -35,7 +35,10 @@ class WeeklyQuotaTest(unittest.TestCase):
                 Window(2, 'plus', 0, 10, 200,[request(1,1,10)]),
                 Window(2, 'plus', 2000, 2020, 160,[request(2010,1,10)])]
         rows = aggregate(data, {}, rates, 0, 3000)
-        self.assertAlmostEqual(sum(r[-1] for r in rows), .60)
+        self.assertAlmostEqual(sum(r[11] for r in rows), .60)
+        self.assertEqual([r[8] for r in rows], [0, 0, 2000])
+        self.assertEqual([round(r[12], 2) for r in rows], [.40, 2., 1.6])
+        self.assertEqual([r[13] for r in rows], [40, 10, 10])
         self.assertEqual(rows, aggregate(data, {}, rates, 0, 1800) +
                          aggregate(data, {}, rates, 1800, 3000))
         w = Window(2, 'plus', 3500, 4010, 16,[request(4000)])

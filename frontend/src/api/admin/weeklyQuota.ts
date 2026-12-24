@@ -10,9 +10,29 @@ export interface WeeklyTotal {
   unconverted: number
   inferred: number
   equivalent: number | null
+  pro_usd?: number | null
+  model_usd?: number | null
+  model_requests?: number
+  paired_requests?: number
+  paired_pro_usd?: number | null
+  paired_model_usd?: number | null
 }
 
 export interface WeeklyReport {
+  model_prices?: {
+    tier: string
+    model: string
+    model_segment: string | null
+    requests: number
+    priced: number
+    usd: number | null
+    usd_per_million: number | null
+    cache_share: number | null
+    input_price: number | null
+    output_price: number | null
+    cache_read_price: number | null
+    cache_write_price: number | null
+  }[]
   updated_at: string | null
   summary: WeeklyTotal | null
   ranking: WeeklyTotal[]

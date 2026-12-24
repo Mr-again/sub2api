@@ -293,16 +293,21 @@ def calibrate(windows):
     return rates
 
 
-def lookup(rates, tier, req, account=None):
+def rate_at(rates, tier, req, account=None):
     periods = rates.get((tier, req.model), [])
     for start, rate in reversed(periods):
         if req.time >= start:
             if rate and account in rate.isolated and req.time >= rate.isolated[account]:
                 return start, None
             if rate and rate.start <= req.time <= rate.end + DAY:
-                return max(start, rate.start), rate.predict(req.tokens)
+                return max(start, rate.start), rate
             return start, None
     return None, None
+
+
+def lookup(rates, tier, req, account=None):
+    start, rate = rate_at(rates, tier, req, account)
+    return start, rate.predict(req.tokens) if rate else None
 
 
 def mixed_weights(w, rates, predictions):
