@@ -8863,6 +8863,7 @@
         <!-- /Tab: Email -->
 
         <DegradationSettings v-if="activeTab === 'custom'" />
+        <FeishuSettings v-if="activeTab === 'custom'" />
 
         <!-- Tab: Backup -->
         <div v-show="activeTab === 'backup'">
@@ -9022,6 +9023,7 @@ import TotpStepUpDialog from "@/components/auth/TotpStepUpDialog.vue";
 import { affiliatesAPI, type AffiliateAdminEntry, type SimpleUser as AffiliateSimpleUser } from "@/api/admin/affiliates";
 import { extractApiErrorMessage, extractI18nErrorMessage } from "@/utils/apiError";
 import { formatBalanceRechargeMultiplier } from "@/utils/rechargeBonus";
+import FeishuSettings from "./settings/FeishuSettings.vue";
 import DegradationSettings from "./settings/DegradationSettings.vue";
 import { useAppStore } from "@/stores";
 import { useAdminSettingsStore } from "@/stores/adminSettings";

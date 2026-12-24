@@ -366,6 +366,10 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 	accounts := admin.Group("/accounts")
 	{
 		accounts.GET("", h.Admin.Account.List)
+		accounts.GET("/feishu/settings", h.Admin.Account.Feishu)
+		accounts.PUT("/feishu/settings", h.Admin.Account.Feishu)
+		accounts.POST("/feishu/preview", h.Admin.Account.Feishu)
+		accounts.POST("/feishu/test", h.Admin.Account.Feishu)
 		accounts.GET("/degradation/settings", h.Admin.Account.Degradation)
 		accounts.PUT("/degradation/settings", h.Admin.Account.Degradation)
 		accounts.GET("/degradation/board", h.Admin.Account.Degradation)

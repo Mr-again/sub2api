@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -44,10 +45,29 @@ const (
 // /wham/usage. The upstream returns an explicit `null` window when the slot
 // is unused, so consumers should treat a nil pointer as "no data".
 type OpenAIRateLimitWindow struct {
+	missingUsage       bool
 	UsedPercent        float64 `json:"used_percent"`
 	LimitWindowSeconds int64   `json:"limit_window_seconds"`
 	ResetAfterSeconds  int64   `json:"reset_after_seconds"`
 	ResetAt            int64   `json:"reset_at"`
+}
+
+// Preserve a missing or null observation for consumers that distinguish it from zero.
+func (w *OpenAIRateLimitWindow) UnmarshalJSON(b []byte) error {
+	type fields OpenAIRateLimitWindow
+	var decoded struct {
+		fields
+		Used *float64 `json:"used_percent"`
+	}
+	if err := json.Unmarshal(b, &decoded); err != nil {
+		return err
+	}
+	*w = OpenAIRateLimitWindow(decoded.fields)
+	w.missingUsage = decoded.Used == nil
+	if !w.missingUsage {
+		w.UsedPercent = *decoded.Used
+	}
+	return nil
 }
 
 // OpenAIRateLimit is a rate-limit envelope (primary + optional secondary window).

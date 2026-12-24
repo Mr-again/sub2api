@@ -84,6 +84,11 @@ func (s *ScheduledTestRunnerService) Start() {
 			logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] not started (invalid schedule): %v", err)
 			return
 		}
+		if s.accountTestSvc != nil && s.accountTestSvc.feishu != nil {
+			if _, err := c.AddFunc("* * * * *", s.accountTestSvc.feishu.tick); err != nil {
+				panic(err)
+			}
+		}
 		s.cron = c
 		s.cron.Start()
 		logger.LegacyPrintf("service.scheduled_test_runner", "[ScheduledTestRunner] started (tick=every minute)")

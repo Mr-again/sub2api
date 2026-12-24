@@ -684,7 +684,9 @@ func ProvideScheduledTestRunnerService(
 	lockCache LeaderLockCache,
 	db *sql.DB,
 	cfg *config.Config,
+	quota *OpenAIQuotaService,
 ) *ScheduledTestRunnerService {
+	accountTestSvc.feishu = &FeishuService{db: db, accounts: accountTestSvc.accountRepo, quota: quota}
 	accountTestSvc.monitor.start()
 	svc := NewScheduledTestRunnerService(planRepo, scheduledSvc, accountTestSvc, rateLimitSvc, cfg)
 	svc.SetLeaderLock(lockCache, db)

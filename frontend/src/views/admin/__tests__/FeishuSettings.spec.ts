@@ -1,0 +1,21 @@
+import { mount, flushPromises } from '@vue/test-utils'
+import { expect, it, vi } from 'vitest'
+import FeishuSettings from '../settings/FeishuSettings.vue'
+const api = vi.hoisted(() => ({get:vi.fn(),post:vi.fn(),put:vi.fn()}))
+vi.mock('@/api/client',()=>({apiClient:api}))
+it('previews editable weights without saving credentials and reports successful test delivery',async()=>{
+  api.get.mockResolvedValue({data:{Config:{Enabled:false,OpenAIOAuth:true,Weights:{plus:1},Webhook:'',Secret:''},HasWebhook:true,HasSecret:false}})
+  api.post.mockResolvedValue({data:'可用 8 单位'})
+  const view=mount(FeishuSettings)
+  await flushPromises()
+  await view.get('input[aria-label="满额单位数"]').setValue(8)
+  const button=(text:string)=>view.findAll('button').find(b=>b.text()===text)!
+  await button('预览当前规则').trigger('click')
+  await flushPromises()
+  expect(api.post).toHaveBeenCalledWith('/admin/accounts/feishu/preview',{OpenAIOAuth:true,Weights:{plus:8}},{timeout:240000})
+  expect(view.text()).toContain('可用 8 单位')
+  expect(api.put).not.toHaveBeenCalled()
+  await button('发送测试卡片').trigger('click')
+  await flushPromises()
+  expect(view.text()).toContain('测试卡片已送达')
+})

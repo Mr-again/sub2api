@@ -141,6 +141,7 @@ func normalizeGrokAccountTestMode(mode string) string {
 
 // AccountTestService handles account testing operations
 type AccountTestService struct {
+	feishu                    *FeishuService
 	monitor                   *DegradationMonitor
 	accountRepo               AccountRepository
 	geminiTokenProvider       *GeminiTokenProvider
