@@ -14,6 +14,15 @@
         </label>
         <div v-if="hasSecret" class="flex items-center justify-between gap-4">移除已保存的签名密钥<Toggle v-model="clearSecret" aria-label="移除已保存的签名密钥" /></div>
       </div>
+      <div class="space-y-2 border-t border-gray-200 pt-5 dark:border-dark-600">
+        <div class="flex items-center justify-between gap-4">
+          <h3 class="font-semibold">Sub2API 版本升级提醒</h3>
+          <Toggle v-model="cfg.VersionNotify" aria-label="启用版本升级提醒" />
+        </div>
+        <p class="text-sm text-gray-600 dark:text-gray-400">每天北京时间 09:00 检查上游正式版和公司部署分支。有更新时向本群发送一张卡片，不自动升级。</p>
+        <p v-if="cfg.VersionNotify && !cfg.Enabled" class="text-amber-600">请同时开启飞书通知总开关。</p>
+        <p v-if="versionStatus" class="text-sm">最近检查　{{ versionStatus }}</p>
+      </div>
       <div class="space-y-3 border-t border-gray-200 pt-5 dark:border-dark-600"><h3 class="font-semibold">用量统计监控</h3>
       <div class="flex items-center justify-between gap-4"><span>OpenAI / OAuth（主额度）</span><Toggle v-model="cfg.OpenAIOAuth" aria-label="监控 OpenAI OAuth 主额度" /></div>
       <p class="text-sm text-gray-600 dark:text-gray-400">仅统计开启调度的账号。隔离、异常或取数失败的账号可用额度按零计算。5 小时与 7 天分别统计。</p>
@@ -58,17 +67,19 @@ import Toggle from '@/components/common/Toggle.vue'
 import { extractApiErrorMessage } from '@/utils/apiError'
 
 interface Config {
-  Enabled:boolean; OpenAIOAuth:boolean; Webhook:string; Secret:string; Daily:boolean; Clock:string; Zone:string
+  Enabled:boolean; VersionNotify:boolean; OpenAIOAuth:boolean; Webhook:string; Secret:string; Daily:boolean; Clock:string; Zone:string
   Alert:boolean; Window:string; Low:number; Recovery:number; Interval:number; Weights:Record<string,number>
 }
-interface Settings { Config:Config; HasWebhook:boolean; HasSecret:boolean; Delivery:string }
+interface Settings { Config:Config; HasWebhook:boolean; HasSecret:boolean; Delivery:string; VersionStatus?:string }
 const planOptions = ['plus', 'prolite', 'pro', 'promax'].map(value => ({ value, label: openAIPlanTypeLabel(value) }))
 const base='/admin/accounts/feishu'
 const cfg=ref<Config>(), tiers=ref<{name:string;weight:number}[]>([])
 const hasWebhook=ref(false),hasSecret=ref(false),clearSecret=ref(false),busy=ref(false)
+const versionStatus=ref('')
 const delivery=ref(''),message=ref(''),preview=ref('')
 function apply(data:Settings){
-  cfg.value=data.Config
+  cfg.value={...data.Config,VersionNotify:!!data.Config.VersionNotify}
+  versionStatus.value=data.VersionStatus ?? ''
   tiers.value=Object.entries(data.Config.Weights ?? {}).map(([name,weight])=>({name,weight}))
   hasWebhook.value=data.HasWebhook
   hasSecret.value=data.HasSecret

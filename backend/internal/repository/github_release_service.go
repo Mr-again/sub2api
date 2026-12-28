@@ -244,3 +244,24 @@ func (c *githubReleaseClient) FetchChecksumFile(ctx context.Context, url string)
 
 	return io.ReadAll(resp.Body)
 }
+
+// DeploymentAhead returns the number of branch commits missing from this build.
+func (c *githubReleaseClient) DeploymentAhead(ctx context.Context, commit string) (int, error) {
+	endpoint := "https://api.github.com/repos/Mr-again/sub2api/compare/" + url.PathEscape(commit) + "...codex%2Fcompany-deploy?per_page=1"
+	req, err := c.newAPIRequest(ctx, endpoint)
+	if err != nil {
+		return 0, err
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	var result struct {
+		Ahead *int `json:"ahead_by"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&result) != nil || result.Ahead == nil || *result.Ahead < 0 {
+		return 0, fmt.Errorf("invalid deployment comparison (HTTP %d)", resp.StatusCode)
+	}
+	return *result.Ahead, nil
+}

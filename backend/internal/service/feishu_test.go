@@ -132,3 +132,67 @@ func TestFeishuReportText(t *testing.T) {
 	r := FeishuReport{Accounts: 28, Total: 161, Tiers: map[string]int{"pro": 7, "plus": 21}, Five: FeishuWindow{Available: 7.77}, Week: FeishuWindow{Available: 22.88}}
 	require.Equal(t, "OpenAI / OAuth\n开启调度 28 个：plus × 21 · pro × 7\n已折算总额度 161.00 单位\n5 小时：可用 7.77（4.8%）\n7 天：可用 22.88（14.2%）", r.Text())
 }
+
+type versionSource struct {
+	GitHubReleaseClient
+	tag   string
+	ahead int
+}
+
+func (v versionSource) FetchLatestRelease(context.Context, string) (*GitHubRelease, error) {
+	return &GitHubRelease{TagName: v.tag}, nil
+}
+func (v versionSource) DeploymentAhead(context.Context, string) (int, error) { return v.ahead, nil }
+
+func TestFeishuVersions(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	svc := FeishuService{db: db, build: BuildInfo{Version: "0.2.33", Commit: strings.Repeat("a", 40)}}
+	now := time.Date(2026, 12, 29, 1, 0, 0, 0, time.UTC)
+	require.NoError(t, svc.checkVersions(context.Background(), now.Add(-time.Minute)))
+	require.NoError(t, svc.checkVersions(context.Background(), now.Add(time.Hour)))
+	c := defaultFeishu()
+	c.Enabled = true
+	c.Daily = false
+	c.Webhook = "https://open.feishu.cn/open-apis/bot/v2/hook/abcd1234"
+	original := http.DefaultTransport
+	defer func() { http.DefaultTransport = original }()
+	sent := 0
+	http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		sent++
+		b, err := io.ReadAll(req.Body)
+		require.NoError(t, err)
+		require.Contains(t, string(b), "0.2.34")
+		require.Contains(t, string(b), "落后 3 个提交")
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"code":0}`))}, nil
+	})
+	run := func(date, want, status string) {
+		cfg, _ := json.Marshal(c)
+		state, _ := json.Marshal(feishuState{VersionDate: date})
+		rows := func() *sqlmock.Rows { return sqlmock.NewRows([]string{"config", "state"}).AddRow(cfg, state) }
+		mock.ExpectBegin()
+		mock.ExpectQuery("SELECT pg_try").WillReturnRows(sqlmock.NewRows([]string{"leader"}).AddRow(true))
+		mock.ExpectQuery("SELECT config,state").WillReturnRows(rows())
+		if status == "" {
+			mock.ExpectRollback()
+		} else {
+			mock.ExpectQuery("SELECT config,state.*FOR UPDATE").WillReturnRows(rows())
+			mock.ExpectExec("UPDATE feishu_notifications").WithArgs(want, "2026-12-29 09:00 北京时间 · "+status).WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectCommit()
+		}
+		require.NoError(t, svc.checkVersions(context.Background(), now))
+		require.NoError(t, mock.ExpectationsWereMet())
+	}
+	const today = "2026-12-29"
+	run("", "", "")
+	c.VersionNotify = true
+	svc.github = versionSource{tag: "v0.2.33"}
+	run("", today, "已是最新版本")
+	svc.github = versionSource{tag: "invalid"}
+	run("", "", "上游正式版检查失败")
+	svc.github = versionSource{tag: "v0.2.34", ahead: 3}
+	run("", today, "升级提醒已送达")
+	run(today, "", "")
+	require.Equal(t, 1, sent)
+}

@@ -30,6 +30,7 @@ func ProvideGrokOAuthService(proxyRepo ProxyRepository, oauthClient GrokOAuthCli
 
 // BuildInfo contains build information
 type BuildInfo struct {
+	Commit    string
 	Version   string
 	BuildType string
 }
@@ -685,8 +686,10 @@ func ProvideScheduledTestRunnerService(
 	db *sql.DB,
 	cfg *config.Config,
 	quota *OpenAIQuotaService,
+	updates *UpdateService,
+	build BuildInfo,
 ) *ScheduledTestRunnerService {
-	accountTestSvc.feishu = &FeishuService{db: db, accounts: accountTestSvc.accountRepo, quota: quota}
+	accountTestSvc.feishu = &FeishuService{db: db, accounts: accountTestSvc.accountRepo, quota: quota, github: updates.githubClient, build: build}
 	accountTestSvc.monitor.start()
 	svc := NewScheduledTestRunnerService(planRepo, scheduledSvc, accountTestSvc, rateLimitSvc, cfg)
 	svc.SetLeaderLock(lockCache, db)

@@ -19,3 +19,20 @@ it('previews editable weights without saving credentials and reports successful 
   await flushPromises()
   expect(view.text()).toContain('测试卡片已送达')
 })
+
+it('saves upgrade reminders independently of the daily quota card', async () => {
+  const Config = { Enabled: true, Daily: false, Alert: false, Weights: {}, Webhook: '', Secret: '' }
+  api.get.mockResolvedValue({ data: { Config, VersionStatus: '已是最新版本' } })
+  api.put.mockResolvedValue({ data: { Config: { ...Config, VersionNotify: true } } })
+  const view = mount(FeishuSettings, { global: { stubs: { Select: true } } })
+  await flushPromises()
+  expect(view.text()).toContain('已是最新版本')
+  const toggle = view.get('[aria-label="启用版本升级提醒"]')
+  expect(toggle.attributes('aria-checked')).toBe('false')
+  await toggle.trigger('click')
+  await view.findAll('button').find(b => b.text() === '保存飞书设置')!.trigger('click')
+  await flushPromises()
+  expect(api.put).toHaveBeenCalledWith('/admin/accounts/feishu/settings', {
+    Config: { ...Config, VersionNotify: true }, ClearSecret: false
+  })
+})

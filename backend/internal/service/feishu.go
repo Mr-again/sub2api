@@ -24,22 +24,25 @@ import (
 )
 
 type FeishuConfig struct {
-	Enabled     bool
-	OpenAIOAuth bool
-	Webhook     string
-	Secret      string
-	Daily       bool
-	Clock       string
-	Zone        string
-	Alert       bool
-	Window      string
-	Low         float64
-	Recovery    float64
-	Interval    int
-	Weights     map[string]float64
+	VersionNotify bool
+	Enabled       bool
+	OpenAIOAuth   bool
+	Webhook       string
+	Secret        string
+	Daily         bool
+	Clock         string
+	Zone          string
+	Alert         bool
+	Window        string
+	Low           float64
+	Recovery      float64
+	Interval      int
+	Weights       map[string]float64
 }
 
 type feishuState struct {
+	VersionDate    string
+	VersionStatus  string
 	MissingWeights bool
 	Date           string
 	Low            bool
@@ -47,12 +50,15 @@ type feishuState struct {
 	Delivery       string
 }
 type FeishuSettings struct {
-	Config     FeishuConfig
-	HasWebhook bool
-	HasSecret  bool
-	Delivery   string
+	VersionStatus string
+	Config        FeishuConfig
+	HasWebhook    bool
+	HasSecret     bool
+	Delivery      string
 }
 type FeishuService struct {
+	github   GitHubReleaseClient
+	build    BuildInfo
 	db       *sql.DB
 	accounts AccountRepository
 	quota    *OpenAIQuotaService
@@ -71,7 +77,7 @@ func (c FeishuConfig) Validate() error {
 	if c.Webhook != "" && !feishuHook.MatchString(c.Webhook) || c.Enabled && c.Webhook == "" {
 		return errors.New("请填写飞书群机器人的 HTTPS Webhook")
 	}
-	if c.Enabled && !c.OpenAIOAuth {
+	if c.Enabled && !c.OpenAIOAuth && (c.Daily || c.Alert || !c.VersionNotify) {
 		return errors.New("请选择监控的平台和类型")
 	}
 	if _, err := time.Parse("15:04", c.Clock); err != nil || len(c.Clock) != 5 {
@@ -121,7 +127,7 @@ func readFeishu(ctx context.Context, db feishuReader, lock bool) (FeishuConfig, 
 }
 func (s *FeishuService) Settings(ctx context.Context) (FeishuSettings, error) {
 	c, state, err := readFeishu(ctx, s.db, false)
-	out := FeishuSettings{Config: c, HasSecret: c.Secret != "", HasWebhook: c.Webhook != "", Delivery: state.Delivery}
+	out := FeishuSettings{Config: c, HasSecret: c.Secret != "", HasWebhook: c.Webhook != "", Delivery: state.Delivery, VersionStatus: state.VersionStatus}
 	out.Config.Webhook = ""
 	out.Config.Secret = ""
 	return out, err
@@ -365,6 +371,9 @@ func (s *FeishuService) Test(ctx context.Context) error {
 }
 
 func (s *FeishuService) tick() {
+	if err := s.checkVersions(context.Background(), time.Now()); err != nil {
+		slog.Warn("feishu version check failed", "error", err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	if err := s.run(ctx); err != nil {

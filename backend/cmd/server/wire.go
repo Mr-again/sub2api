@@ -79,6 +79,7 @@ func providePrivacyClientFactory() service.PrivacyClientFactory {
 
 func provideServiceBuildInfo(buildInfo handler.BuildInfo) service.BuildInfo {
 	return service.BuildInfo{
+		Commit:    Commit,
 		Version:   buildInfo.Version,
 		BuildType: buildInfo.BuildType,
 	}
