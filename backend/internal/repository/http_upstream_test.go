@@ -1045,3 +1045,28 @@ func TestHTTPUpstreamPublicHostsOnlyValidatesEveryRedirectHop(t *testing.T) {
 	require.NoError(t, client.CheckRedirect(publicHop, via))
 	require.Error(t, client.CheckRedirect(publicHop, make([]*http.Request, 10)), "redirect chain stays capped")
 }
+
+func (s *HTTPUpstreamSuite) TestOpenAIHTTP2BodyResetTriggersFutureFallbackOnly() {
+	s.cfg.Gateway.OpenAIHTTP2 = config.GatewayOpenAIHTTP2Config{Enabled: true, AllowProxyFallbackToHTTP1: true, FallbackErrorThreshold: 2}
+	svc := s.newService()
+	const key = "http://proxy.local:8080"
+	reset := errors.New("stream error: stream ID 3; INTERNAL_ERROR; received from peer")
+	read := func(end error) {
+		r, w := io.Pipe()
+		require.NoError(s.T(), w.CloseWithError(end))
+		b := &openAIH2ObservedBody{ReadCloser: r, ctx: s.T().Context(), service: svc, proxyKey: key}
+		defer b.Close()
+		for range 2 {
+			_, err := b.Read(make([]byte, 1))
+			require.ErrorIs(s.T(), err, end)
+		}
+	}
+	read(reset)
+	require.False(s.T(), svc.isOpenAIHTTP2FallbackActive(key))
+	read(io.EOF)
+	read(reset)
+	require.False(s.T(), svc.isOpenAIHTTP2FallbackActive(key))
+	read(reset)
+	require.True(s.T(), svc.isOpenAIHTTP2FallbackActive(key))
+	require.False(s.T(), svc.isOpenAIHTTP2FallbackActive("http://other.local:8080"))
+}

@@ -234,7 +234,12 @@ func (s *httpUpstreamService) Do(req *http.Request, proxyURL string, accountID i
 		atomic.StoreInt64(&entry.lastUsed, time.Now().UnixNano())
 		return nil, err
 	}
-	s.recordOpenAIHTTP2Success(profile, entry.protocolMode, entry.proxyKey)
+	// A successful header exchange can still be followed by an HTTP/2 stream reset.
+	if profile == service.HTTPUpstreamProfileOpenAI && entry.protocolMode == upstreamProtocolModeOpenAIH2 && isHTTPProxyKey(entry.proxyKey) && resp.ProtoMajor == 2 && resp.Body != nil && resp.Body != http.NoBody {
+		resp.Body = &openAIH2ObservedBody{ReadCloser: resp.Body, ctx: req.Context(), service: s, proxyKey: entry.proxyKey}
+	} else {
+		s.recordOpenAIHTTP2Success(profile, entry.protocolMode, entry.proxyKey)
+	}
 
 	// 包装响应体，在关闭时自动减少计数并更新时间戳
 	// 这确保了流式响应（如 SSE）在完全读取前不会被淘汰
@@ -1209,8 +1214,12 @@ func (s *httpUpstreamService) recordOpenAIHTTP2Failure(profile service.HTTPUpstr
 	state := s.getOrCreateOpenAIHTTP2FallbackState(proxyKey)
 	activated, until := state.recordFailure(time.Now(), settings.fallbackErrorThreshold, settings.fallbackWindow, settings.fallbackTTL)
 	if activated {
+		var proxyHost string
+		if u, err := url.Parse(proxyKey); err == nil {
+			proxyHost = u.Host
+		}
 		slog.Warn("openai_http2_proxy_fallback_activated",
-			"proxy", proxyKey,
+			"proxy", proxyHost,
 			"fallback_until", until.Format(time.RFC3339))
 	}
 }
@@ -1639,4 +1648,27 @@ func (d *decompressedBody) Close() error {
 		_ = rc.Close()
 	}
 	return d.closer.Close()
+}
+
+type openAIH2ObservedBody struct {
+	io.ReadCloser
+	ctx      context.Context
+	service  *httpUpstreamService
+	proxyKey string
+	done     bool
+}
+
+func (b *openAIH2ObservedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil && !b.done {
+		b.done = true
+		if b.ctx.Err() == nil {
+			if err == io.EOF {
+				b.service.recordOpenAIHTTP2Success(service.HTTPUpstreamProfileOpenAI, upstreamProtocolModeOpenAIH2, b.proxyKey)
+			} else {
+				b.service.recordOpenAIHTTP2Failure(service.HTTPUpstreamProfileOpenAI, upstreamProtocolModeOpenAIH2, b.proxyKey, err)
+			}
+		}
+	}
+	return n, err
 }
