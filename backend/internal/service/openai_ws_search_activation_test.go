@@ -31,10 +31,13 @@ func TestOpenAIWSIngressWebSearchActivation(t *testing.T) {
 		nextFields    string
 		nextInput     string
 		nextPrevious  string
+		aged          bool
 		wantReconnect bool
 		wantFailClose bool
 		wantTypes     []string
 	}{
+		{name: "aged socket preserves tool history", accountType: AccountTypeOAuth, aged: true, firstInput: `[{"type":"message","role":"user","content":"Run lookup for my original question"}]`, firstOutput: firstOutput, nextInput: toolOutput, wantReconnect: true, wantTypes: []string{"message", "reasoning", "message", "function_call", "function_call_output"}},
+		{name: "aged socket retains unknown chain", accountType: AccountTypeOAuth, aged: true, nextPrevious: "resp_unknown", nextInput: toolOutput},
 		{name: "empty OAuth prewarm", accountType: AccountTypeOAuth, firstFields: `,"generate":false`, nextFields: search, nextInput: userInput, wantReconnect: true, wantTypes: []string{"message"}},
 		{name: "Lite search history injection", accountType: AccountTypeOAuth, firstFields: `,"generate":false`, nextFields: `,"client_metadata":{"ws_request_header_x_openai_internal_codex_responses_lite":"true"}`, nextInput: `[{"type":"web_search_call","id":"ws_history","status":"completed","action":{"type":"search","query":"example"}},{"type":"message","role":"user","content":"continue"}]`, wantReconnect: true, wantTypes: []string{"web_search_call", "message", "additional_tools"}},
 		{name: "tool continuation preserves all output", accountType: AccountTypeOAuth, firstFields: `,"tools":[{"type":"function","name":"lookup","parameters":{"type":"object"}}]`, firstInput: `[{"type":"message","role":"user","content":"Run lookup for my original question"}]`, firstOutput: firstOutput, nextFields: search, nextInput: toolOutput, wantReconnect: true, wantTypes: []string{"message", "reasoning", "message", "function_call", "function_call_output"}},
@@ -117,6 +120,15 @@ func TestOpenAIWSIngressWebSearchActivation(t *testing.T) {
 			}
 			write(tc.firstFields, input)
 			read("resp_first")
+			if tc.aged {
+				ap, ok := pool.getAccountPool(account.ID)
+				require.True(t, ok)
+				ap.mu.Lock()
+				for _, c := range ap.conns {
+					c.createdAtNano.Store(time.Now().Add(-56 * time.Minute).UnixNano())
+				}
+				ap.mu.Unlock()
+			}
 			previous := tc.nextPrevious
 			if previous == "" {
 				previous = "resp_first"

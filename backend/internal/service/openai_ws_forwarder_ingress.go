@@ -1982,27 +1982,40 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				unpinSessionConn(sessionConnID)
 			}
 		}
-		if account.IsOpenAIOAuthLike() && sessionLease.initializedWithoutWebSearch() && openAIWSWebSearchDeclared(currentPayload) {
+		// Leased sockets escape idle cleanup. Only rotate between turns with complete replay history.
+		activateSearch := account.IsOpenAIOAuthLike() && sessionLease.initializedWithoutWebSearch() && openAIWSWebSearchDeclared(currentPayload)
+		rotate := account.IsOpenAIOAuthLike() && sessionLease.conn.age(time.Now()) >= openAIWSConnMaxAge-5*time.Minute
+		if activateSearch || rotate {
 			fullPayload, safe, err := buildOpenAIWSCurrentTurnRetryPayload(currentPayload, currentTurnReplayInput, currentTurnReplayInputExists, "")
-			if err != nil {
-				return fmt.Errorf("rebuild websocket input for web search activation: %w", err)
+			if err != nil || !safe || !currentTurnReplayInputComplete {
+				if activateSearch {
+					if err != nil {
+						return fmt.Errorf("rebuild websocket input for web search activation: %w", err)
+					}
+					return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "web search activation requires complete input history; please reconnect with full input", nil)
+				}
+				logOpenAIWSModeInfo("ingress_ws_rotation_skipped account_id=%d turn=%d reason=incomplete_history", account.ID, turn)
+			} else {
+				if activateSearch {
+					logOpenAIWSModeInfo("ingress_ws_web_search_activation account_id=%d turn=%d action=reconnect", account.ID, turn)
+				} else {
+					logOpenAIWSModeInfo("ingress_ws_age_rotation account_id=%d turn=%d action=reconnect", account.ID, turn)
+				}
+				resetSessionLease(true)
+				acquiredLease, acquireErr := acquireTurnLease(turn, "", false, true)
+				if acquireErr != nil {
+					return fmt.Errorf("acquire upstream websocket for turn rotation: %w", acquireErr)
+				}
+				sessionLease = acquiredLease
+				sessionConnID = strings.TrimSpace(sessionLease.ConnID())
+				if storeDisabled {
+					pinSessionConn(sessionConnID)
+				}
+				currentPayload = fullPayload
+				currentPayloadBytes = len(fullPayload)
+				currentPreviousResponseID = ""
+				forcePreferredConn = false
 			}
-			if !safe || !currentTurnReplayInputComplete {
-				return NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "web search activation requires complete input history; please reconnect with full input", nil)
-			}
-			logOpenAIWSModeInfo("ingress_ws_web_search_activation account_id=%d turn=%d action=reconnect", account.ID, turn)
-			resetSessionLease(true)
-			acquiredLease, acquireErr := acquireTurnLease(turn, "", false, true)
-			if acquireErr != nil {
-				return fmt.Errorf("acquire upstream websocket for web search activation: %w", acquireErr)
-			}
-			sessionLease = acquiredLease
-			sessionConnID = strings.TrimSpace(sessionLease.ConnID())
-			pinSessionConn(sessionConnID)
-			currentPayload = fullPayload
-			currentPayloadBytes = len(fullPayload)
-			currentPreviousResponseID = ""
-			forcePreferredConn = false
 		}
 		shouldPreflightPing := turn > 1 && sessionLease != nil && sessionLease.SupportsIdlePingWithoutReader() && turnRetry == 0
 		if shouldPreflightPing && openAIWSIngressPreflightPingIdle > 0 && !lastTurnFinishedAt.IsZero() {
