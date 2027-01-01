@@ -2340,8 +2340,12 @@ func TestOpsErrorLoggerMiddleware_UpstreamStreamTransportErrorsAttributedToProvi
 			require.Equal(t, "upstream_http", job.entry.ErrorSource)
 			require.False(t, job.entry.IsBusinessLimited)
 			require.Equal(t, tt.message, job.entry.ErrorMessage)
-			require.NotNil(t, job.entry.UpstreamStatusCode)
-			require.Equal(t, http.StatusBadGateway, *job.entry.UpstreamStatusCode)
+			// The SSE error arrived after the gateway sent 200. This fixture
+			// has no upstream HTTP response, so 502 is inferred only.
+			require.Equal(t, http.StatusOK, job.entry.GatewayHTTPStatus)
+			require.Nil(t, job.entry.UpstreamStatusCode)
+			require.Equal(t, http.StatusBadGateway, job.entry.InferredStatusCode)
+			require.Equal(t, "stream", job.entry.FailureStage)
 			require.NotNil(t, job.entry.UpstreamErrorMessage)
 			require.Equal(t, tt.message, *job.entry.UpstreamErrorMessage)
 		})
