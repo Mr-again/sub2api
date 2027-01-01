@@ -123,6 +123,9 @@ func (m *DegradationMonitor) start() {
 	activeMonitor.Store(m)
 	m.tick(ctx)
 	m.workers.Go(func() { m.collect(ctx) })
+	if m.test != nil && m.test.values != nil {
+		m.workers.Go(func() { m.test.values.loop(ctx) })
+	}
 	go func() {
 		defer close(m.done)
 		ticker := time.NewTicker(10 * time.Second)
@@ -454,7 +457,7 @@ func (m *DegradationMonitor) probe(ctx context.Context, j degradationJob) degrad
 		}
 		attempt, cancel := context.WithTimeout(ctx, time.Duration(j.cfg.Timeout)*time.Second)
 		a, err := m.accounts.GetByID(attempt, j.id)
-		if err == nil && a != nil && !a.Schedulable {
+		if err == nil && a != nil && (!a.Schedulable || valueBusy(ctx, j.id)) {
 			cancel()
 			d.Result = "cancelled"
 			return d

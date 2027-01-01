@@ -142,6 +142,7 @@ func normalizeGrokAccountTestMode(mode string) string {
 // AccountTestService handles account testing operations
 type AccountTestService struct {
 	feishu                    *FeishuService
+	values                    *SubscriptionValue
 	monitor                   *DegradationMonitor
 	accountRepo               AccountRepository
 	geminiTokenProvider       *GeminiTokenProvider
@@ -423,6 +424,9 @@ func (s *AccountTestService) applyClaudeAccountTestHeaders(req *http.Request, ac
 // "candy" runs the candy-question reasoning check on OpenAI Responses accounts
 // opts is optional media (image/audio data URLs for real generation / STT).
 func (s *AccountTestService) TestAccountConnection(c *gin.Context, accountID int64, modelID string, prompt string, mode string, opts ...AccountTestOptions) error {
+	if valueBusy(c.Request.Context(), accountID) {
+		return s.sendErrorAndEnd(c, "Account running subscription measurement")
+	}
 	initAccountTestLogger(c, accountID, modelID, mode)
 	ctx := c.Request.Context()
 	testOpts := firstAccountTestOptions(opts)

@@ -81,6 +81,7 @@ var (
 		-- 使用 Redis 服务器时间，确保多实例时钟一致
 		local timeResult = redis.call('TIME')
 		local now = tonumber(timeResult[1])
+		if KEYS[3] and redis.call('EXISTS',KEYS[3]) == 1 then return {0, now} end
 		local expireBefore = now - ttl
 
 		-- 清理过期槽位
@@ -130,6 +131,7 @@ var (
 
 	acquireLiveLeaseScript = redis.NewScript(`
 		redis.replicate_commands()
+		if KEYS[6] and redis.call('EXISTS',KEYS[6]) == 1 then return 0 end
 		local accountRegular = KEYS[1]
 		local accountLive = KEYS[2]
 		local userRegular = KEYS[3]
@@ -631,7 +633,7 @@ func runScriptInt64Pair(ctx context.Context, rdb *redis.Client, script *redis.Sc
 func (c *concurrencyCache) AcquireAccountSlot(ctx context.Context, accountID int64, maxConcurrency int, requestID string) (bool, error) {
 	key := accountSlotKey(accountID)
 	// 时间戳在 Lua 脚本内使用 Redis TIME 命令获取，确保多实例时钟一致
-	result, now, err := runScriptInt64Pair(ctx, c.rdb, acquireScript, []string{key, liveAccountSlotKey(accountID)}, maxConcurrency, c.slotTTLSeconds, requestID)
+	result, now, err := runScriptInt64Pair(ctx, c.rdb, acquireScript, []string{key, liveAccountSlotKey(accountID), service.ValueLeaseKey(accountID)}, maxConcurrency, c.slotTTLSeconds, requestID)
 	if err != nil {
 		return false, err
 	}
@@ -815,6 +817,7 @@ func (c *concurrencyCache) AcquireLiveLease(
 		userSlotKey(userID),
 		liveUserSlotKey(userID),
 		liveAPIKeySlotKey(apiKeyID),
+		service.ValueLeaseKey(accountID),
 	}, accountMax, userMax, liveLeaseTTLSeconds, leaseID, replacing).Int()
 	return result == 1, err
 }

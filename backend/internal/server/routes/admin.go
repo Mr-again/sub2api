@@ -287,6 +287,7 @@ func registerDashboardRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	{
 		dashboard.GET("/snapshot-v2", h.Admin.Dashboard.GetSnapshotV2)
 		dashboard.GET("/stats", h.Admin.Dashboard.GetStats)
+		dashboard.GET("/subscription-api-value", h.Admin.Account.SubscriptionValue)
 		dashboard.GET("/weekly-quota", h.Admin.Dashboard.WeeklyQuota)
 		dashboard.GET("/realtime", h.Admin.Dashboard.GetRealtimeMetrics)
 		dashboard.GET("/trend", h.Admin.Dashboard.GetUsageTrend)
@@ -370,6 +371,10 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 		accounts.PUT("/feishu/settings", h.Admin.Account.Feishu)
 		accounts.POST("/feishu/preview", h.Admin.Account.Feishu)
 		accounts.POST("/feishu/test", h.Admin.Account.Feishu)
+		accounts.GET("/subscription-value", h.Admin.Account.SubscriptionValue)
+		accounts.PUT("/subscription-value", h.Admin.Account.SubscriptionValue)
+		accounts.POST("/subscription-value/run", h.Admin.Account.SubscriptionValue)
+		accounts.POST("/subscription-value/cancel", h.Admin.Account.SubscriptionValue)
 		accounts.GET("/degradation/settings", h.Admin.Account.Degradation)
 		accounts.PUT("/degradation/settings", h.Admin.Account.Degradation)
 		accounts.GET("/degradation/board", h.Admin.Account.Degradation)

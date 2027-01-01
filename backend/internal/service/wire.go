@@ -286,6 +286,7 @@ func ProvideAccountTestService(
 		cfg,
 		tlsFPProfileService,
 	)
+	service.values = &SubscriptionValue{db: db, cache: redisClient, test: service, wake: make(chan struct{}, 1)}
 	service.monitor = &DegradationMonitor{db: db, accounts: accountRepo, test: service, window: degradationwindow.New(redisClient),
 		events: make(chan degradationSignal, 4096), wake: make(chan struct{}, 1), done: make(chan struct{})}
 	service.agentIdentityWS = openAIGatewayService
@@ -690,6 +691,7 @@ func ProvideScheduledTestRunnerService(
 	build BuildInfo,
 ) *ScheduledTestRunnerService {
 	accountTestSvc.feishu = &FeishuService{db: db, accounts: accountTestSvc.accountRepo, quota: quota, github: updates.githubClient, build: build}
+	accountTestSvc.values.quota = quota
 	accountTestSvc.monitor.start()
 	svc := NewScheduledTestRunnerService(planRepo, scheduledSvc, accountTestSvc, rateLimitSvc, cfg)
 	svc.SetLeaderLock(lockCache, db)

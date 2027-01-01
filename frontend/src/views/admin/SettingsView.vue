@@ -8887,6 +8887,7 @@
 
         <DegradationSettings v-if="activeTab === 'custom'" />
         <FeishuSettings v-if="activeTab === 'custom'" />
+        <SubscriptionApiValueSettings v-if="activeTab === 'custom'" />
 
         <!-- Tab: Backup -->
         <div v-show="activeTab === 'backup'">
@@ -9046,6 +9047,7 @@ import TotpStepUpDialog from "@/components/auth/TotpStepUpDialog.vue";
 import { affiliatesAPI, type AffiliateAdminEntry, type SimpleUser as AffiliateSimpleUser } from "@/api/admin/affiliates";
 import { extractApiErrorMessage, extractI18nErrorMessage } from "@/utils/apiError";
 import { formatBalanceRechargeMultiplier } from "@/utils/rechargeBonus";
+import SubscriptionApiValueSettings from "./settings/SubscriptionApiValueSettings.vue";
 import FeishuSettings from "./settings/FeishuSettings.vue";
 import DegradationSettings from "./settings/DegradationSettings.vue";
 import { useAppStore } from "@/stores";
@@ -9098,7 +9100,7 @@ type SettingsTab =
   | "email"
   | "custom"
   | "backup";
-const activeTab = ref<SettingsTab>("general");
+const activeTab = ref<SettingsTab>(new URLSearchParams(window.location.search).get("tab") === "custom" ? "custom" : "general");
 const settingsTabs = [
   { key: "general" as SettingsTab, icon: "home" as const },
   { key: "agreement" as SettingsTab, icon: "document" as const },

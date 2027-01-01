@@ -41,6 +41,10 @@ def work_sql(start, end):
         SELECT account_id,observed_at,1,observed_at,json_build_array(used_pct,event)
         FROM quota.readings(to_timestamp({start})) r JOIN eligible e ON e.id=r.account_id
         WHERE observed_at<to_timestamp({end})
+        UNION ALL
+        SELECT account_id,boundary,1,boundary,json_build_array(0,'probe')
+        FROM quota.value_probes CROSS JOIN LATERAL (VALUES(started),(ended)) b(boundary)
+        WHERE boundary>=to_timestamp({start}) AND boundary<to_timestamp({end})
     ), history AS (
         SELECT account_id,effective_at,lead(effective_at) OVER
           (PARTITION BY account_id ORDER BY effective_at) until_ts,tier,
