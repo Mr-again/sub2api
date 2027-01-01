@@ -11,7 +11,7 @@ it('keeps random selection independent for each tier and only saves on explicit 
     { Name: 'luna6', Enabled: true, Prices: [1,2,3,4] }
   ] }, history: [], accounts: [{ ID: 19, Name: 'demo', Tier: 'plus' }] }
   valueBoard.mockImplementation(async (_, config) => structuredClone(JSON.parse(JSON.stringify({ ...board, config: config ?? board.config }))))
-  const w = mount(Settings, { global: { stubs: { Toggle: true } } })
+  const w = mount(Settings, { global: { stubs: { Toggle: true, Select: true, ConfirmDialog: true } } })
   await flushPromises()
   expect(w.text()).toContain('Plus 测试账号 · 留空随机')
   await w.get('details input[type=checkbox]').setValue(true)
@@ -21,6 +21,11 @@ it('keeps random selection independent for each tier and only saves on explicit 
   await flushPromises()
   expect(valueBoard).toHaveBeenLastCalledWith('save', expect.objectContaining({ Plus: [19], Pro: [] }))
   expect(w.text()).toContain('测算设置已保存')
+  await w.get('.btn-secondary').trigger('click')
+  expect(valueBoard).toHaveBeenCalledTimes(2)
+  w.getComponent({name: 'ConfirmDialog'}).vm.$emit('cancel')
+  await flushPromises()
+  expect(valueBoard).toHaveBeenCalledTimes(2)
   w.unmount()
 })
 it('distinguishes missing day from weekly mock and filters without writing settings', async () => {
