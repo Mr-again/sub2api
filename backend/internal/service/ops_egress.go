@@ -8,6 +8,7 @@ import (
 )
 
 type EgressKey struct {
+	WebSocket                   bool
 	Minute                      time.Time
 	Platform, Model, IP         string
 	GroupID, AccountID, ProxyID int64

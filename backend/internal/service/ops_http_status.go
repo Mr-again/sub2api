@@ -99,6 +99,17 @@ func FinalizeOpsHTTP(ctx context.Context, entry *OpsInsertErrorLogInput, wire, i
 	} else if stage == "" && !streamFailure && last != nil && last.HTTPStage != "" && (entry.AccountID == nil || *entry.AccountID == last.AccountID) {
 		status, stage = last.ObservedHTTPStatus, last.HTTPStage
 	}
+	// Only explicit upstream WS evidence can supply a protocol status.
+	if last != nil && !entry.IsBusinessLimited && entry.ErrorOwner == "provider" {
+		switch last.Stage {
+		case "ws_protocol":
+			status, stage = 0, last.Stage
+			intended = last.UpstreamStatusCode
+			entry.InferredStatusCode = intended
+		case "ws_handshake":
+			status, stage = last.UpstreamStatusCode, last.Stage
+		}
+	}
 	auth := entry.ErrorPhase == "account_auth" || last != nil && last.Stage == "account_auth" && !streamFailure
 	if auth {
 		status, stage = 0, "account_auth"

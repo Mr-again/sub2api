@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import OpsProtocolFilter from './OpsProtocolFilter.vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Chart as ChartJS,
@@ -35,6 +36,7 @@ const emit = defineEmits<{
   (e: 'openUpstreamErrors'): void
 }>()
 const { t } = useI18n()
+const protocol = defineModel<string>('protocol', { default: '' })
 
 const isDarkMode = computed(() => document.documentElement.classList.contains('dark'))
 const colors = computed(() => ({
@@ -46,6 +48,7 @@ const colors = computed(() => ({
 }))
 
 const rate = ref(false)
+watch(protocol, () => { rate.value = false })
 const series = computed(() => [
   { key: 'error_count_sla', label: t('admin.ops.egress.sla'), color: colors.value.red },
   { key: 'upstream_error_count_excl_429_529', label: t('admin.ops.egress.other'), color: colors.value.purple },
@@ -172,6 +175,7 @@ const options = computed(() => {
       </div>
     </div>
 
+    <OpsProtocolFilter v-model="protocol" class="mb-3 self-start" />
     <div v-if="chartData" class="mb-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-medium">
       <span v-for="(item, i) in series" :key="item.key" class="inline-flex items-center gap-1">
         <button :aria-pressed="!isHidden(i)" :class="isHidden(i) ? 'line-through opacity-60' : ''" class="inline-flex items-center gap-1 text-gray-700 dark:text-gray-300" @click="hidden[i] = !isHidden(i)">

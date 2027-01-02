@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 )
 
+const degradationGenerationKey = "degradation.turn"
 const degradationKey = "account_degradation_monitor"
 
 var activeMonitor atomic.Pointer[DegradationMonitor]
@@ -85,7 +86,7 @@ func isDegradationQuotaError(msg string) bool {
 }
 
 // Observe each real upstream attempt before Ops sampling, even if the gateway
-// retries it successfully. A Gin context belongs to one incoming request.
+// retries it successfully. A WS connection carries multiple logical requests.
 func observeDegradation(c *gin.Context, ev OpsUpstreamErrorEvent) {
 	m := activeMonitor.Load()
 	if m == nil || ev.Platform != PlatformOpenAI || ev.AccountID <= 0 {
@@ -99,10 +100,11 @@ func observeDegradation(c *gin.Context, ev OpsUpstreamErrorEvent) {
 		return
 	}
 	key := fmt.Sprintf("degradation.seen.%d", ev.AccountID)
-	if c.GetBool(key) {
+	generation := c.GetInt(degradationGenerationKey)
+	if prev, exists := c.Get(key); exists && prev == generation {
 		return
 	}
-	c.Set(key, true)
+	c.Set(key, generation)
 	var group int64
 	if v, ok := c.Get("api_key"); ok {
 		if k, ok := v.(*APIKey); ok && k != nil && k.GroupID != nil {

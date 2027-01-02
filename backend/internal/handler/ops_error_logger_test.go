@@ -2351,3 +2351,59 @@ func TestOpsErrorLoggerMiddleware_UpstreamStreamTransportErrorsAttributedToProvi
 		})
 	}
 }
+
+func TestOpsWebSocketImmediateLoggingAcrossTurns(t *testing.T) {
+	setupOpsErrorLogTestQueue(t, 80)
+	r := gin.New()
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	r.GET("/v1/responses", OpsErrorLoggerMiddleware(ops), func(c *gin.Context) {
+		service.SetOpenAIClientTransport(c, service.OpenAIClientTransportWS)
+		for turn := 1; turn <= 70; turn++ {
+			service.BeginOpsStreamTurn(c, turn)
+			c.Set(service.OpsUpstreamErrorsKey, []*service.OpsUpstreamErrorEvent{{AccountID: 1, Stage: "ws_protocol", UpstreamStatusCode: 429}})
+			service.MarkOpsStreamFailure(c, "rate_limit_error", "rate_limit_exceeded", "rate limited", 429)
+			service.MarkOpsStreamFailure(c, "upstream_error", "duplicate", "duplicate", 502)
+			require.EqualValues(t, turn, OpsErrorLogQueueLength())
+		}
+	})
+	req := httptest.NewRequest("GET", "/v1/responses", nil)
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", "websocket")
+	r.ServeHTTP(httptest.NewRecorder(), req)
+	require.EqualValues(t, 70, OpsErrorLogQueueLength())
+	for i := 0; i < 70; i++ {
+		entry := (<-opsErrorLogQueue).entry
+		require.Equal(t, "ws_protocol", entry.FailureStage)
+		require.Equal(t, 429, entry.InferredStatusCode)
+		require.Nil(t, entry.UpstreamStatusCode)
+		require.Equal(t, 101, entry.GatewayHTTPStatus)
+	}
+}
+
+func TestOpsWebSocketRecoveredAttemptSurvivesAccountSwitch(t *testing.T) {
+	setupOpsErrorLogTestQueue(t, 4)
+	r := gin.New()
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	r.GET("/v1/responses", OpsErrorLoggerMiddleware(ops), func(c *gin.Context) {
+		service.SetOpenAIClientTransport(c, service.OpenAIClientTransportWS)
+		service.BeginOpsStreamTurn(c, 1)
+		c.Set(service.OpsUpstreamErrorsKey, []*service.OpsUpstreamErrorEvent{{AccountID: 7, Stage: "ws_protocol", UpstreamStatusCode: 429, Message: "rate limited"}})
+		selectOpsRoute(c, &service.Account{ID: 8, Platform: service.PlatformOpenAI})
+		service.BeginOpsStreamTurn(c, 1)
+		require.EqualValues(t, 1, OpsErrorLogQueueLength())
+		service.BeginOpsStreamTurn(c, 2)
+	})
+	req := httptest.NewRequest("GET", "/v1/responses", nil)
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", "websocket")
+	r.ServeHTTP(httptest.NewRecorder(), req)
+	require.EqualValues(t, 1, OpsErrorLogQueueLength())
+	entry := (<-opsErrorLogQueue).entry
+	require.EqualValues(t, 7, *entry.AccountID)
+	require.Less(t, entry.StatusCode, 400)
+	require.Equal(t, "ws_protocol", entry.FailureStage)
+	require.Equal(t, 429, entry.InferredStatusCode)
+	require.Nil(t, entry.UpstreamStatusCode)
+	require.NotNil(t, entry.UpstreamErrorsJSON)
+	require.Contains(t, *entry.UpstreamErrorsJSON, `"inferred_status_code":429`)
+}

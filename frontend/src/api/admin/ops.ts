@@ -1051,6 +1051,7 @@ export async function getLatencyHistogram(
 
 export async function getErrorTrend(
   params: {
+  upstream_protocol?: string
   time_range?: '5m' | '30m' | '1h' | '6h' | '24h'
   start_time?: string
   end_time?: string

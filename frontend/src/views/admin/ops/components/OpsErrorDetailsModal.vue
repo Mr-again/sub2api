@@ -16,6 +16,7 @@ interface Props {
   groupId?: number | null
   errorType: 'request' | 'upstream'
   resumeState?: boolean
+  upstreamProtocol?: string
   initialCode?: number | 'nonLimit'
   initialExcluded?: boolean
 }
@@ -129,6 +130,7 @@ async function fetchErrorLogs() {
 
     const platform = String(props.platform || '').trim()
     if (platform) params.platform = platform
+    if (props.upstreamProtocol) params.upstream_protocol = props.upstreamProtocol
     if (typeof props.groupId === 'number' && props.groupId > 0) params.group_id = props.groupId
 
     if (q.value.trim()) params.q = q.value.trim()

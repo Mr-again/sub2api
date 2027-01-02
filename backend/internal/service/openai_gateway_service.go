@@ -976,7 +976,9 @@ func (s *OpenAIGatewayService) writeOpenAIWSFallbackErrorResponse(c *gin.Context
 	}
 
 	setOpsUpstreamError(c, statusCode, upstreamMessage, "")
-	if account != nil {
+	// A client-facing fallback must not replace the protocol or handshake
+	// evidence already recorded for this attempt, or re-trigger quota errors.
+	if account != nil && !c.GetBool(wsFailureRecordedKey) {
 		proxyID, proxyName := opsUpstreamWSProxyAttribution(account)
 		appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
 			ProxyID:            proxyID,

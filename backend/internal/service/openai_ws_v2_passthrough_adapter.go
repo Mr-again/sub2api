@@ -421,6 +421,7 @@ func (l *openAIWSPassthroughTurnLifecycle) finishTerminalWrite(succeeded bool, o
 }
 
 type openAIWSPassthroughFirstOutputFrameConn struct {
+	beginAttempt      func([]byte)
 	inner             openaiwsv2.FrameConn
 	resolveDeadline   func(payload []byte) openAIWSPassthroughFirstOutputDeadline
 	activeReadTimeout time.Duration
@@ -524,8 +525,13 @@ func (c *openAIWSPassthroughFirstOutputFrameConn) WriteFrame(ctx context.Context
 		return errOpenAIWSConnClosed
 	}
 	generation := uint64(0)
-	if msgType == coderws.MessageText && strings.TrimSpace(gjson.GetBytes(payload, "type").String()) == "response.create" {
-		generation = c.armDeadline(payload)
+	if (msgType == coderws.MessageText || msgType == coderws.MessageBinary) && strings.TrimSpace(gjson.GetBytes(payload, "type").String()) == "response.create" {
+		if c.beginAttempt != nil {
+			c.beginAttempt(payload)
+		}
+		if msgType == coderws.MessageText {
+			generation = c.armDeadline(payload)
+		}
 	}
 	if err := c.inner.WriteFrame(ctx, msgType, payload); err != nil {
 		c.disarmDeadline(generation)
@@ -1000,7 +1006,13 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	if !ok {
 		return errors.New("openai ws passthrough upstream connection does not support frame relay")
 	}
+	var currentAttempt atomic.Pointer[wsAttempt]
+	defer func() { currentAttempt.Load().finish() }()
 	relayUpstreamFrameConn := &openAIWSPassthroughFirstOutputFrameConn{
+		beginAttempt: func(payload []byte) {
+			model := openAIWSPassthroughRequestModelForFrame(payload)
+			currentAttempt.Swap(s.beginWSAttempt(c, account, model)).finish()
+		},
 		inner:             upstreamFrameConn,
 		activeReadTimeout: s.openAIWSPassthroughIdleTimeout(),
 		deadlineChanged:   make(chan struct{}, 1),
@@ -1356,7 +1368,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				}
 			},
 			AfterClientWrite: func(msgType coderws.MessageType, payload []byte, writeErr error) {
-				if msgType == coderws.MessageText && writeErr == nil {
+				if writeErr == nil && (msgType == coderws.MessageText || msgType == coderws.MessageBinary && gjson.ValidBytes(payload)) {
 					eventType, _, _ := parseOpenAIWSEventEnvelope(payload)
 					markOpenAIWSClientVisibleFailure(c, eventType, payload)
 				}
@@ -1380,11 +1392,23 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				_ = clientConn.CloseNow()
 			},
 			BeforeWriteClient: func(msgType coderws.MessageType, payload []byte, wroteDownstream bool) error {
+				// Binary data is opaque to forwarding. Only observe JSON error/terminal envelopes.
+				if msgType == coderws.MessageBinary && gjson.ValidBytes(payload) {
+					event := gjson.GetBytes(payload, "type").String()
+					w := currentAttempt.Load()
+					w.observe(c, account, event, payload, true)
+					if isOpenAIWSTerminalEvent(event) {
+						w.finish()
+					}
+				}
 				if msgType != coderws.MessageText {
 					return nil
 				}
 				imageTracker.Observe(msgType, payload)
 				eventType, _, _ := parseOpenAIWSEventEnvelope(payload)
+				if isOpenAIWSTerminalEvent(eventType) && eventType != "response.failed" {
+					currentAttempt.Load().finish()
+				}
 				if eventType == "response.created" {
 					failureAccountSideEffectsApplied = false
 				}
@@ -1393,6 +1417,7 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 					if markOpenAIWSV2PassthroughCyberPolicy(c, payload) {
 						return nil
 					}
+					currentAttempt.Load().observe(c, account, eventType, payload, true)
 				case "response.incomplete":
 					MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, payload, "")
 				default:

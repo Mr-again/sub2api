@@ -124,6 +124,8 @@ export default {
       system: 'System',
       other: 'Other',
       egress: {
+        protocol: 'Upstream protocol',
+        all: 'All',
         title: "Upstream 429 analysis",
         ip: "Exit IP",
         account: "Account",
@@ -140,8 +142,8 @@ export default {
         trend: "Exit trends · Top 5",
         unknown: "Unknown exit",
         direct: "Direct",
-        empty: "No upstream HTTP 429s recorded in this period",
-        note: "HTTP attempts include retries. Account usage-limit 429s count toward attempts only. IPs are probe estimates up to 5 minutes old and may differ for rotating proxies. Minute data is retained for 7 days, hourly data for 90 days. Rankings show up to 500 entries.",
+        empty: "No upstream 429s recorded in this period",
+        note: "Counts HTTP requests and WebSocket model requests, including retries and failed handshakes. Heartbeats and output frames are excluded. Account usage-limit 429s count toward attempts only. IPs are probe estimates up to 5 minutes old and may differ for rotating proxies. Minute data is retained for 7 days, hourly data for 90 days. Rankings show up to 500 entries.",
         logsNote: "Latest 50 requests with a throttling 429, including recovered requests. Requests with only account usage-limit 429s are filtered out.",
         more: "Show all",
         less: "Collapse",
@@ -348,6 +350,8 @@ export default {
       },
       // Error Detail Modal
       httpStatus: {
+        ws_handshake: 'WebSocket handshake',
+        ws_protocol: 'WebSocket message',
         prepare: 'Request preparation',
         gateway: "Gateway HTTP",
         upstream: "Upstream HTTP",
@@ -874,7 +878,7 @@ export default {
         throughputTrend: 'Requests/QPS + Tokens/TPS in the selected window.',
         switchRateTrend: 'Trend of account switches / total requests over the last 5 hours (avg switches).',
         latencyHistogram: 'Request duration distribution (ms) for successful requests.',
-        errorTrend: 'Request logs may overlap. SLA errors exclude business limits. Upstream 429 and 529 are separate. Rates use SLA requests except business limits, which use all requests. See exit analysis for individual attempts.',
+        errorTrend: 'Request logs may overlap. SLA errors exclude business limits. Upstream 429 and 529 are separate. Rates use SLA requests except business limits, which use all requests. Protocol filters show attributable upstream failures only. Rates are available for all protocols combined.',
         errorDistribution: 'Error distribution by status code (SLA scope, excluding business limits).',
         goroutines:
           'Number of Go runtime goroutines (lightweight threads). There is no absolute "safe" number—use your historical baseline. Heuristic: <2k is common; 2k–8k watch; >8k plus rising queue/latency often suggests blocking/leaks.',

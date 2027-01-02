@@ -64,18 +64,30 @@ func TestOpsEgressPostgres(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.Exec("CREATE TEMP TABLE ops_error_logs(id bigint,request_id text,created_at timestamptz,platform text,group_id bigint,upstream_errors jsonb); SET search_path=pg_temp;" + string(ddl))
 	require.NoError(t, err)
+	wsDDL, err := os.ReadFile("../../migrations/261_ops_websocket_egress.sql")
+	require.NoError(t, err)
+	_, err = db.Exec(string(wsDDL))
+	require.NoError(t, err)
 	r := &opsRepository{db: db}
 	now := time.Now().UTC().Truncate(time.Minute)
 	m := service.EgressMetric{EgressKey: service.EgressKey{Minute: now, Platform: "openai", GroupID: 1, AccountID: 1, ProxyID: 1, Model: "m", IP: "203.0.113.1"}, Attempts: 5, Limited: 1, Last429: &now}
 	historical := m
 	historical.Minute = now.Add(-8 * 24 * time.Hour).Truncate(time.Hour)
 	r.RecordEgress(historical)
+	wsHistorical := historical
+	wsHistorical.WebSocket = true
+	r.RecordEgress(wsHistorical)
+	wsHistorical.Minute = wsHistorical.Minute.Add(25 * time.Minute)
+	r.RecordEgress(wsHistorical)
 	historical.Minute = historical.Minute.Add(20 * time.Minute)
 	r.RecordEgress(historical)
 	r.RecordEgress(m)
 	r.FlushEgress()
 	var n, calls int
 	require.NoError(t, db.QueryRow("SELECT count(*),sum(attempts) FROM ops_upstream_egress_metrics WHERE minute < now()-interval '7 days'").Scan(&n, &calls))
+	require.Equal(t, 1, n)
+	require.Equal(t, 10, calls)
+	require.NoError(t, db.QueryRow("SELECT count(*),sum(attempts) FROM ops_ws_egress_metrics WHERE minute < now()-interval '7 days'").Scan(&n, &calls))
 	require.Equal(t, 1, n)
 	require.Equal(t, 10, calls)
 	r.RecordEgress(m)
@@ -115,6 +127,26 @@ func TestOpsEgressPostgres(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, logs.Rows, 1)
 	require.Equal(t, "req", logs.Rows[0].Name)
+	_, err = db.Exec(`INSERT INTO ops_error_logs VALUES
+ (3,'ws',now(),'openai',1,'[{"stage":"ws_protocol","inferred_status_code":429,"egress_ip":"203.0.113.1"}]'),
+ (4,'quota-ws',now(),'openai',1,'[{"stage":"ws_protocol","inferred_status_code":429,"reason":"usage_limit_reached","egress_ip":"203.0.113.1"}]')`)
+	require.NoError(t, err)
+	f.UpstreamProtocol = "ws"
+	logs, err = r.ReadEgress(context.Background(), f, "logs", "203.0.113.1", 60)
+	require.NoError(t, err)
+	require.Len(t, logs.Rows, 1)
+	require.Equal(t, "ws", logs.Rows[0].Name)
+	m.Platform = "openai"
+	m.WebSocket = true
+	r.RecordEgress(m)
+	r.FlushEgress()
+	for protocol, want := range map[string]int64{"": 25, "ws": 5, "http": 20} {
+		f.UpstreamProtocol = protocol
+		report, err := r.ReadEgress(context.Background(), f, "ip", "", 60)
+		require.NoError(t, err)
+		require.Equal(t, want, report.Summary.Attempts)
+		require.Equal(t, want/5, report.Summary.Limited)
+	}
 
 }
 
@@ -171,4 +203,37 @@ func TestOpsEgressLocalHTTPRetry(t *testing.T) {
 	require.EqualValues(t, 3, total)
 	require.EqualValues(t, 2, limited)
 	require.EqualValues(t, 1, unknown)
+}
+
+func TestOpsWebSocketTrendPostgres(t *testing.T) {
+	socket := os.Getenv("OPS_EGRESS_TEST_SOCKET")
+	if socket == "" {
+		t.Skip("requires isolated PostgreSQL")
+	}
+	db, err := sql.Open("postgres", "host="+socket+" port=55491 dbname=postgres sslmode=disable")
+	require.NoError(t, err)
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec(`CREATE TEMP TABLE ops_error_logs(created_at timestamptz default now(),is_count_tokens boolean default false,error_phase text default 'upstream',error_owner text default 'provider',is_business_limited boolean default false,status_code int,upstream_status_code int,inferred_status_code int,failure_stage text);
+ INSERT INTO ops_error_logs(status_code,upstream_status_code,inferred_status_code,failure_stage) VALUES
+ (429,NULL,429,'ws_protocol'),(101,NULL,529,'ws_protocol'),(101,429,NULL,'ws_handshake'),(429,429,NULL,'http'),(502,200,429,'stream'),(429,429,NULL,NULL);`)
+	require.NoError(t, err)
+	r := &opsRepository{db: db}
+	for protocol, want := range map[string][3]int64{"": {3, 1, 2}, "http": {1, 0, 1}, "ws": {2, 1, 0}} {
+		f := &service.OpsDashboardFilter{StartTime: time.Now().Add(-time.Hour), EndTime: time.Now().Add(time.Minute), UpstreamProtocol: protocol}
+		trend, err := r.GetErrorTrend(context.Background(), f, 60)
+		require.NoError(t, err)
+		var got [3]int64
+		for _, p := range trend.Points {
+			got[0] += p.Upstream429Count
+			got[1] += p.Upstream529Count
+			got[2] += p.UpstreamErrorCountExcl429529
+		}
+		require.Equal(t, want, got)
+		filter := &service.OpsErrorLogFilter{Phase: "upstream", IncludeRecoveredUpstream: true, UpstreamProtocol: protocol, StatusCodes: []int{429}, Owner: "provider"}
+		where, args := buildOpsErrorLogsWhere(filter)
+		var n int64
+		require.NoError(t, db.QueryRow("SELECT count(*) FROM ops_error_logs e "+where, args...).Scan(&n))
+		require.Equal(t, want[0], n)
+	}
 }

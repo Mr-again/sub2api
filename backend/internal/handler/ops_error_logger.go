@@ -1181,9 +1181,31 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 		c.Writer = w
 		if ops != nil {
 			c.Request = c.Request.WithContext(ops.WithEgress(c.Request.Context()))
+			if isOpenAIWSUpgradeRequest(c.Request) {
+				service.SetOpsWSErrorSink(c, func(failure *service.OpsStreamError) {
+					if failure == nil {
+						v, _ := c.Get(service.OpsUpstreamErrorsKey)
+						if events, _ := v.([]*service.OpsUpstreamErrorEvent); len(events) == 0 {
+							return
+						}
+					}
+					if shouldSkipOpsErrorLogForCyber(c) || c.GetBool(opsDedicatedErrorRecordedKey) || !ops.IsMonitoringEnabled(c.Request.Context()) {
+						return
+					}
+					if failure != nil {
+						logOpsStreamErrorValue(c, ops, http.StatusSwitchingProtocols, *failure)
+					}
+					if failure == nil || failure.RequestScoped {
+						logOpsRecoveredUpstream(c, ops, http.StatusSwitchingProtocols)
+					}
+				})
+			}
 		}
 		c.Next()
 		w.finalizeCapture()
+		if service.OpsWSErrorDelivered(c) {
+			return
+		}
 
 		if _, rejected := middleware2.GetIngressRejectReason(c); rejected {
 			return

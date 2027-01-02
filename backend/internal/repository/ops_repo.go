@@ -176,9 +176,22 @@ func opsInsertErrorLogArgs(input *service.OpsInsertErrorLogInput) []any {
 // recording path sets failure_stage after observing the transport.
 const observedUpstreamSQL = "(CASE WHEN e.failure_stage IS NOT NULL AND e.upstream_status_code BETWEEN 100 AND 599 THEN e.upstream_status_code END)"
 
+// Unattributed local and historical failures remain visible under All.
+func opsProtocolClause(protocol, prefix string) string {
+	switch protocol {
+	case "ws":
+		return prefix + "failure_stage IN ('ws_protocol','ws_handshake')"
+	case "http":
+		return prefix + "failure_stage IN ('http','stream') AND " + prefix + "upstream_status_code IS NOT NULL"
+	}
+	return ""
+}
+
+const providerFilterSQL = "(CASE WHEN e.failure_stage='ws_protocol' THEN e.inferred_status_code ELSE " + observedUpstreamSQL + " END)"
+
 func opsStatusColumn(filter *service.OpsErrorLogFilter) string {
 	if filter != nil && filter.IncludeRecoveredUpstream {
-		return observedUpstreamSQL
+		return providerFilterSQL
 	}
 	return "COALESCE(e.gateway_http_status,e.status_code)"
 }
@@ -974,8 +987,11 @@ func buildOpsErrorLogsWhere(filter *service.OpsErrorLogFilter) (string, []any) {
 		clauses = append(clauses, "COALESCE(e.resolved,false) = $"+itoa(len(args)))
 	}
 
+	if clause := opsProtocolClause(filter.UpstreamProtocol, "e."); clause != "" {
+		clauses = append(clauses, clause)
+	}
 	if filter != nil && filter.Exclude429529 {
-		clauses = append(clauses, "COALESCE("+observedUpstreamSQL+",0) NOT IN (429,529)")
+		clauses = append(clauses, "COALESCE("+providerFilterSQL+",0) NOT IN (429,529)")
 	}
 	// View filter: errors vs excluded vs all.
 	// Excluded = business-limited errors (quota/concurrency/billing).

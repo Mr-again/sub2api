@@ -222,7 +222,11 @@ func TestPassthroughLifecycle_LaterTurnPreOutputRateLimitRequestsReconnect(t *te
 	svc.accountRepo = repo
 	svc.rateLimitService = &RateLimitService{accountRepo: repo}
 
-	server, serverErr := startPassthroughLifecycleServer(t, controlCtx, svc, account)
+	metrics := &wsMetricRecorder{}
+	server, serverErr := startPassthroughLifecycleServerWithHooks(t, controlCtx, svc, account, func(c *gin.Context) *OpenAIWSIngressHooks {
+		metrics.bind(c, account)
+		return nil
+	})
 	defer server.Close()
 	clientConn := dialPassthroughLifecycleClient(t, server)
 	defer func() { _ = clientConn.CloseNow() }()
@@ -253,6 +257,8 @@ func TestPassthroughLifecycle_LaterTurnPreOutputRateLimitRequestsReconnect(t *te
 
 	select {
 	case err := <-serverErr:
+		require.Len(t, metrics.metrics, 2)
+		require.Zero(t, metrics.metrics[1].Limited)
 		var closeErr *OpenAIWSClientCloseError
 		require.ErrorAs(t, err, &closeErr)
 		require.Equal(t, coderws.StatusTryAgainLater, closeErr.StatusCode())
@@ -933,4 +939,14 @@ func TestPassthroughLifecycle_CapacityShedSanitizesErrorCodeAndStripsRetryAfter(
 	require.Equal(t, "server_error", gjson.GetBytes(failedFrame, "response.error.code").String())
 	require.False(t, gjson.GetBytes(failedFrame, "response.error.headers").Exists())
 	require.NotContains(t, string(failedFrame), "retry-after")
+}
+
+func TestWSMonitorPassthroughCountsOnlyCreateFrames(t *testing.T) {
+	attempts := 0
+	conn := &openAIWSPassthroughFirstOutputFrameConn{inner: newStagedPassthroughConn(), beginAttempt: func([]byte) { attempts++ }}
+	for _, kind := range []coderws.MessageType{coderws.MessageBinary, coderws.MessageText} {
+		require.NoError(t, conn.WriteFrame(t.Context(), kind, []byte(`{"type":"session.update"}`)))
+		require.NoError(t, conn.WriteFrame(t.Context(), kind, []byte(`{"type":"response.create"}`)))
+	}
+	require.Equal(t, 2, attempts)
 }

@@ -159,10 +159,17 @@ func TestOpenAIGatewayService_Forward_WSv2ErrorEventUsageLimitPersistsRateLimit(
 	}
 
 	body := []byte(`{"model":"gpt-5.1","stream":false,"input":[{"type":"input_text","text":"hello"}]}`)
+	metrics := &wsMetricRecorder{}
+	metrics.bind(c, &account)
 	result, err := svc.Forward(context.Background(), c, &account, body)
+	require.Len(t, metrics.metrics, 1)
+	require.True(t, metrics.metrics[0].WebSocket)
+	events, _ := c.Get(OpsUpstreamErrorsKey)
+	require.Len(t, events, 1)
 	require.Error(t, err)
 	require.Nil(t, result)
 	require.Equal(t, http.StatusTooManyRequests, rec.Code)
+	require.Zero(t, metrics.metrics[0].Limited)
 	require.Nil(t, upstream.lastReq, "WS 限流 error event 不应回退到同账号 HTTP")
 	require.Len(t, repo.rateLimitCalls, 1)
 	require.WithinDuration(t, time.Unix(resetAt, 0), repo.rateLimitCalls[0], 2*time.Second)
@@ -229,7 +236,13 @@ func TestOpenAIGatewayService_Forward_WSv2Handshake429PersistsRateLimit(t *testi
 	}
 
 	body := []byte(`{"model":"gpt-5.1","stream":false,"input":[{"type":"input_text","text":"hello"}]}`)
+	metrics := &wsMetricRecorder{}
+	metrics.bind(c, &account)
 	result, err := svc.Forward(context.Background(), c, &account, body)
+	require.Len(t, metrics.metrics, 1)
+	require.True(t, metrics.metrics[0].WebSocket)
+	events, _ := c.Get(OpsUpstreamErrorsKey)
+	require.Len(t, events, 1)
 	require.Error(t, err)
 	require.Nil(t, result)
 	require.Equal(t, http.StatusTooManyRequests, rec.Code)
@@ -338,6 +351,7 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_ErrorEventUsageL
 		openaiWSPool:     pool,
 	}
 
+	metrics := &wsMetricRecorder{}
 	serverErrCh := make(chan error, 1)
 	wsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := coderws.Accept(w, r, &coderws.AcceptOptions{CompressionMode: coderws.CompressionContextTakeover})
@@ -353,6 +367,7 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_ErrorEventUsageL
 		req.Header = req.Header.Clone()
 		req.Header.Set("User-Agent", "unit-test-agent/1.0")
 		ginCtx.Request = req
+		metrics.bind(ginCtx, &account)
 
 		readCtx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		msgType, firstMessage, readErr := conn.Read(readCtx)
@@ -387,6 +402,8 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_ErrorEventUsageL
 		var failoverErr *UpstreamFailoverError
 		require.ErrorAs(t, serverErr, &failoverErr)
 		require.Equal(t, http.StatusTooManyRequests, failoverErr.StatusCode)
+		require.Len(t, metrics.metrics, 1)
+		require.Zero(t, metrics.metrics[0].Limited)
 		require.Len(t, repo.rateLimitCalls, 1)
 		require.WithinDuration(t, time.Unix(resetAt, 0), repo.rateLimitCalls[0], 2*time.Second)
 	case <-time.After(5 * time.Second):

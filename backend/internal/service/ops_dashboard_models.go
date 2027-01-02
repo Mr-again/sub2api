@@ -3,8 +3,10 @@ package service
 import "time"
 
 type OpsDashboardFilter struct {
-	StartTime time.Time
-	EndTime   time.Time
+	// UpstreamProtocol is optional for error trends and egress reports.
+	UpstreamProtocol string
+	StartTime        time.Time
+	EndTime          time.Time
 
 	Platform string
 	GroupID  *int64

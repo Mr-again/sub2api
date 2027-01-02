@@ -1038,6 +1038,9 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	wsRetryLoop:
 		for attempt := 1; attempt <= maxAttempts; attempt++ {
 			wsAttempts = attempt
+			if c != nil {
+				c.Set(wsFailureRecordedKey, false)
+			}
 			wsResult, wsErr = s.forwardOpenAIWSV2(
 				ctx,
 				c,

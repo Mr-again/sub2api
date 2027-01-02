@@ -234,7 +234,7 @@ func (h *OpsHandler) ListRequestErrors(c *gin.Context) {
 		return
 	}
 
-	filter := &service.OpsErrorLogFilter{Page: page, PageSize: pageSize}
+	filter := &service.OpsErrorLogFilter{Page: page, PageSize: pageSize, UpstreamProtocol: c.Query("upstream_protocol")}
 	if !startTime.IsZero() {
 		filter.StartTime = &startTime
 	}
@@ -463,7 +463,7 @@ func (h *OpsHandler) ListUpstreamErrors(c *gin.Context) {
 		return
 	}
 
-	filter := &service.OpsErrorLogFilter{Page: page, PageSize: pageSize}
+	filter := &service.OpsErrorLogFilter{Page: page, PageSize: pageSize, UpstreamProtocol: c.Query("upstream_protocol")}
 	if !startTime.IsZero() {
 		filter.StartTime = &startTime
 	}

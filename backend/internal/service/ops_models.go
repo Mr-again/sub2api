@@ -117,6 +117,7 @@ type OpsErrorLogFilter struct {
 	StatusCodes      []int
 	StatusCodesOther bool
 	Exclude429529    bool
+	UpstreamProtocol string
 	Phase            string // Recovered provider rows bypass status>=400 only with the explicit opt-in below.
 	Owner            string
 	Source           string

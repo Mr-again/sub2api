@@ -79,6 +79,11 @@ func (s *httpUpstreamService) exitSnapshot(route string, now time.Time) exitEntr
 	}()
 	return exitEntry{}
 }
+func (s *httpUpstreamService) EgressSnapshot(route string, now time.Time) (string, int64) {
+	v := s.exitSnapshot(route, now)
+	return v.ip, v.observed
+}
+
 func (s *httpUpstreamService) beginEgress(req *http.Request, id int64, route string) func(*http.Response) {
 	m, store := service.EgressAttempt(req.Context(), id)
 	if store == nil {
@@ -217,33 +222,51 @@ func (r *opsRepository) FlushEgress() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if len(batch) > 0 {
-		rows := make([]service.EgressMetric, 0, len(batch))
-		for _, m := range batch {
-			rows = append(rows, m)
-		}
-		raw, err := json.Marshal(rows)
-		if err == nil {
-			_, err = r.db.ExecContext(ctx, egressUpsert, string(raw))
-		}
-		if err != nil {
-			log.Printf("ops egress flush failed: %v", err)
-			for _, m := range rows {
-				r.RecordEgress(m)
-			}
-			return
+	var httpRows, wsRows []service.EgressMetric
+	for _, m := range batch {
+		if m.WebSocket {
+			wsRows = append(wsRows, m)
+		} else {
+			httpRows = append(httpRows, m)
 		}
 	}
-	if time.Since(b.cleaned) > time.Hour {
-		if _, err := r.db.ExecContext(ctx, "DELETE FROM ops_upstream_egress_metrics WHERE minute < now()-interval '90 days'"); err != nil {
-			log.Printf("ops egress retention: %v", err)
-			return
+	cleanup := time.Since(b.cleaned) > time.Hour
+	cleaned := cleanup
+	for _, series := range []struct {
+		table string
+		rows  []service.EgressMetric
+	}{
+		{"ops_upstream_egress_metrics", httpRows}, {"ops_ws_egress_metrics", wsRows},
+	} {
+		// All table names come from the fixed list above. Retry only failed writes.
+		query := func(sql string) string { return strings.ReplaceAll(sql, "ops_upstream_egress_metrics", series.table) }
+		if len(series.rows) > 0 {
+			raw, err := json.Marshal(series.rows)
+			if err == nil {
+				_, err = r.db.ExecContext(ctx, query(egressUpsert), string(raw))
+			}
+			if err != nil {
+				log.Printf("ops egress flush failed: %v", err)
+				for _, m := range series.rows {
+					r.RecordEgress(m)
+				}
+				cleaned = false
+				continue
+			}
 		}
-		if _, err := r.db.ExecContext(ctx, compactEgress); err == nil {
-			b.cleaned = time.Now()
-		} else {
-			log.Printf("ops egress cleanup: %v", err)
+		if cleanup {
+			if _, err := r.db.ExecContext(ctx, query("DELETE FROM ops_upstream_egress_metrics WHERE minute < now()-interval '90 days'")); err != nil {
+				log.Printf("ops egress retention: %v", err)
+				cleaned = false
+			}
+			if _, err := r.db.ExecContext(ctx, query(compactEgress)); err != nil {
+				log.Printf("ops egress cleanup: %v", err)
+				cleaned = false
+			}
 		}
+	}
+	if cleaned {
+		b.cleaned = time.Now()
 	}
 }
 
@@ -273,10 +296,17 @@ func (r *opsRepository) ReadEgress(ctx context.Context, f *service.OpsDashboardF
 	out := &service.EgressReport{Start: start, End: end, Bucket: step, Rows: []service.EgressRow{}, Trend: []service.EgressPoint{}}
 	// Only allowlisted expressions enter the SQL. Totals include the full set,
 	// even when only the first 500 ranked entries are returned.
+	source := "(SELECT * FROM ops_upstream_egress_metrics UNION ALL SELECT * FROM ops_ws_egress_metrics) AS series"
+	switch f.UpstreamProtocol {
+	case "ws":
+		source = "ops_ws_egress_metrics"
+	case "http":
+		source = "ops_upstream_egress_metrics"
+	}
 	query := fmt.Sprintf(`
  WITH src AS (
  SELECT *,coalesce(nullif(egress_ip,''), 'unknown') AS exit_key
- FROM ops_upstream_egress_metrics
+ FROM %s
  WHERE minute >= $1 AND minute < $2 AND ($3='' OR platform=$3)
  AND ($4::bigint=0 OR group_id=$4)
  AND ($5='' OR coalesce(nullif(egress_ip,''),'unknown')=$5)
@@ -294,7 +324,7 @@ func (r *opsRepository) ReadEgress(ctx context.Context, f *service.OpsDashboardF
  UNION ALL SELECT 2,exit_key,'',sum(attempts),sum(limited),0,NULL,0,
  to_timestamp(floor(extract(epoch from minute)/$6::int)*$6)
  FROM src JOIN top_ips USING(exit_key) GROUP BY 2,9
- ORDER BY 1,5 DESC,2`, fields[0], fields[1])
+ ORDER BY 1,5 DESC,2`, source, fields[0], fields[1])
 	rows, err := r.db.QueryContext(ctx, query, start, end, f.Platform, group, ip, step)
 	if err != nil {
 		return nil, err
@@ -335,11 +365,12 @@ func (r *opsRepository) readEgressLogs(ctx context.Context, f *service.OpsDashbo
  WHERE created_at >= $1 AND created_at < $2
  AND ($3::bigint=0 OR group_id=$3)
  AND EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(upstream_errors)='array' THEN upstream_errors ELSE '[]'::jsonb END) ev
- WHERE ev->>'upstream_status_code'='429'
+ WHERE (CASE WHEN ev->>'stage'='ws_protocol' THEN ev->>'inferred_status_code' ELSE ev->>'upstream_status_code' END)='429'
+ AND ($7='' OR ($7='ws')=(coalesce(ev->>'stage','') IN ('ws_protocol','ws_handshake')))
  AND concat_ws(' ',ev->>'message',ev->>'detail',ev->>'upstream_response_body',ev->>'reason') !~* $6
  AND ($4='' OR coalesce(nullif(ev->>'platform',''),e.platform)=$4)
  AND coalesce(nullif(ev->>'egress_ip',''),'unknown')=$5)
- ORDER BY created_at DESC,id DESC LIMIT 50`, f.StartTime, f.EndTime, group, f.Platform, ip, egressUsageLimitPattern)
+ ORDER BY created_at DESC,id DESC LIMIT 50`, f.StartTime, f.EndTime, group, f.Platform, ip, egressUsageLimitPattern, f.UpstreamProtocol)
 	if err != nil {
 		return nil, err
 	}

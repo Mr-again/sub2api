@@ -251,7 +251,11 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 			account.ProxyID != nil && account.Proxy != nil,
 		)
 		var dialErr *openAIWSDialError
-		if errors.As(err, &dialErr) && dialErr != nil && dialErr.StatusCode == http.StatusTooManyRequests {
+		if errors.As(err, &dialErr) && dialErr != nil {
+			s.beginWSAttempt(c, account, mappedModel).record(dialErr.StatusCode, isDegradationQuotaError(string(dialErr.ResponseBody)))
+			recordOpenAIWSDialOpsError(c, account, dialErr.StatusCode, err, dialErr.ResponseHeaders, dialErr.ResponseBody, false)
+		}
+		if dialErr != nil && dialErr.StatusCode == http.StatusTooManyRequests {
 			s.persistOpenAIWSRateLimitSignal(ctx, account, dialErr.ResponseHeaders, nil, "rate_limit_exceeded", "rate_limit_error", strings.TrimSpace(err.Error()), mappedModel)
 		}
 		return nil, wrapOpenAIWSFallback(classifyOpenAIWSAcquireError(err), err)
@@ -342,6 +346,8 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		return nil, err
 	}
 
+	attemptOps := s.beginWSAttempt(c, account, mappedModel)
+	defer attemptOps.finish()
 	if err := lease.WriteJSONWithContextTimeout(ctx, payload, s.openAIWSWriteTimeout()); err != nil {
 		lease.MarkBroken()
 		logOpenAIWSModeInfo(
@@ -672,6 +678,7 @@ readLoop:
 		switch eventType {
 		case "error", "response.failed":
 			if !markOpenAICyberPolicyEvent(c, message, http.StatusOK, usage) {
+				attemptOps.observe(c, account, eventType, message, false)
 				MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, message, "")
 			}
 		case "response.incomplete":

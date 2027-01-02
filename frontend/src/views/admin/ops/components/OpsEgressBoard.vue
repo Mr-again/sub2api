@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import OpsProtocolFilter from './OpsProtocolFilter.vue'
 import { nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import OpsEgressReport from './OpsEgressReport.vue'
@@ -6,6 +7,7 @@ import OpsErrorDetailModal from './OpsErrorDetailModal.vue'
 
 defineProps<{ params: Record<string, unknown>; refresh: number }>()
 const { t } = useI18n()
+const protocol = defineModel<string>('protocol', { default: '' })
 const drawer = ref<HTMLDialogElement>()
 const selected = ref('')
 const logId = ref<number | null>(null)
@@ -37,9 +39,12 @@ function closeDrawer() {
 
 <template>
   <section id="ops-egress" class="min-w-0 scroll-mt-20 rounded-3xl bg-white p-5 shadow-sm ring-1 ring-gray-900/5 dark:bg-dark-800 dark:ring-dark-700">
-    <h3 class="flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-white">
-      <span class="h-2 w-2 rounded-full bg-orange-500"></span>{{ t('admin.ops.egress.title') }}
-    </h3>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="flex items-center gap-2 text-sm font-bold text-gray-900 dark:text-white">
+        <span class="h-2 w-2 rounded-full bg-orange-500"></span>{{ t('admin.ops.egress.title') }}
+      </h3>
+      <OpsProtocolFilter v-model="protocol" />
+    </div>
     <p class="my-3 text-xs leading-relaxed text-gray-500 dark:text-gray-400">{{ t('admin.ops.egress.note') }}</p>
     <OpsEgressReport :params="params" :refresh="refresh" @select="open" />
     <dialog ref="drawer" class="m-0 ml-auto h-dvh max-h-none w-full max-w-3xl overflow-auto bg-white p-5 text-gray-900 backdrop:bg-black/40 dark:bg-dark-800 dark:text-white" aria-labelledby="egress-title" @cancel.prevent="closeDrawer">

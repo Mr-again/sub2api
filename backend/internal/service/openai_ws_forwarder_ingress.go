@@ -1172,6 +1172,8 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				upstreamPayload = listPayload
 			}
 		}
+		attemptOps := s.beginWSAttempt(c, account, gjson.GetBytes(upstreamPayload, "model").String())
+		defer attemptOps.finish()
 		if err := lease.WriteJSONWithContextTimeout(ctx, json.RawMessage(upstreamPayload), s.openAIWSWriteTimeout()); err != nil {
 			return nil, wrapOpenAIWSIngressTurnError(
 				"write_upstream",
@@ -1269,6 +1271,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			switch eventType {
 			case "error", "response.failed":
 				if !markOpenAICyberPolicyEvent(c, upstreamMessage, http.StatusOK, &usage) {
+					attemptOps.observe(c, account, eventType, upstreamMessage, false)
 					MarkOpenAIUpstreamSafetyEvent(c, http.StatusOK, upstreamMessage, "")
 				}
 			case "response.incomplete":

@@ -280,6 +280,17 @@ func BeginOpsStreamTurn(c *gin.Context, turn int) {
 	if c == nil || turn <= 0 {
 		return
 	}
+	// A reconnect for the same logical request restarts numbering at 1.
+	if turn > 1 {
+		c.Set(degradationGenerationKey, c.GetInt(degradationGenerationKey)+1)
+	}
+	if fn, ok := wsErrorSink(c); ok {
+		if !c.GetBool(wsDeliveredKey) {
+			fn(nil)
+		}
+		c.Set(wsDeliveredKey, false)
+		c.Set(OpsStreamErrorKey, nil)
+	}
 	c.Set(OpsStreamTurnKey, turn)
 	// Rule and attempt state is turn-scoped on a long-lived WS connection.
 	c.Set(OpsSkipPassthroughKey, false)
@@ -337,6 +348,15 @@ func markOpsStreamError(c *gin.Context, streamErr OpsStreamError) {
 	if GetOpenAIClientTransport(c) == OpenAIClientTransportWS {
 		if value, ok := c.Get(OpsStreamTurnKey); ok {
 			streamErr.Turn, _ = value.(int)
+		}
+		if fn, ok := wsErrorSink(c); ok {
+			if c.GetBool(wsDeliveredKey) {
+				return
+			}
+			c.Set(wsDeliveredKey, true)
+			c.Set(OpsStreamErrorKey, streamErr)
+			fn(&streamErr)
+			return
 		}
 		var errorsForRequest []OpsStreamError
 		if value, ok := c.Get(OpsStreamErrorsKey); ok {
@@ -439,6 +459,18 @@ func GetOpsStreamError(c *gin.Context) (OpsStreamError, bool) {
 	se, ok := v.(OpsStreamError)
 	return se, ok
 }
+
+const wsDeliveredKey = "ops.ws.delivered"
+const wsSinkKey = "ops.ws.sink"
+
+// A nil error flushes a recovered attempt before routing the next turn.
+func SetOpsWSErrorSink(c *gin.Context, fn func(*OpsStreamError)) { c.Set(wsSinkKey, fn) }
+func wsErrorSink(c *gin.Context) (func(*OpsStreamError), bool) {
+	v, _ := c.Get(wsSinkKey)
+	fn, ok := v.(func(*OpsStreamError))
+	return fn, ok
+}
+func OpsWSErrorDelivered(c *gin.Context) bool { return c.GetBool(wsDeliveredKey) }
 
 func GetOpsStreamErrors(c *gin.Context) []OpsStreamError {
 	if c == nil {
@@ -561,6 +593,20 @@ func appendOpsUpstreamError(c *gin.Context, ev OpsUpstreamErrorEvent) {
 	ev.Platform = strings.TrimSpace(ev.Platform)
 	if c.Request != nil {
 		attachEgress(c.Request.Context(), &ev)
+	}
+	switch ev.Stage {
+	case "ws_protocol":
+		ev.ObservedHTTPStatus = 0
+		ev.HTTPStage = ""
+	case "ws_handshake":
+		ev.ObservedHTTPStatus = ev.UpstreamStatusCode
+		ev.HTTPStage = ev.Stage
+	}
+	if ev.Stage == "ws_protocol" || ev.Stage == "ws_handshake" {
+		c.Set(wsFailureRecordedKey, true)
+		if ev.UpstreamStatusCode == 429 && isDegradationQuotaError(ev.Message+" "+ev.Detail+" "+ev.UpstreamResponseBody) {
+			ev.Reason = "usage_limit_reached"
+		}
 	}
 	observeDegradation(c, ev)
 	normalizeOpsUpstreamProxyAttribution(&ev)

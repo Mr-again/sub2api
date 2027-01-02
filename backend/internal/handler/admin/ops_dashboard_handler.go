@@ -171,6 +171,11 @@ func (h *OpsHandler) GetDashboardErrorTrend(c *gin.Context) {
 	}
 
 	bucketSeconds := pickThroughputBucketSeconds(endTime.Sub(startTime))
+	filter.UpstreamProtocol = c.Query("upstream_protocol")
+	if filter.UpstreamProtocol != "" && filter.UpstreamProtocol != "http" && filter.UpstreamProtocol != "ws" {
+		response.BadRequest(c, "Invalid upstream_protocol")
+		return
+	}
 	data, err := h.opsService.GetErrorTrend(c.Request.Context(), filter, bucketSeconds)
 	if err != nil {
 		response.ErrorFrom(c, err)
@@ -220,6 +225,11 @@ func (h *OpsHandler) GetDashboardEgress(c *gin.Context) {
 	case "ip", "account", "proxy", "model", "logs":
 	default:
 		response.BadRequest(c, "Invalid dimension")
+		return
+	}
+	filter.UpstreamProtocol = c.Query("upstream_protocol")
+	if filter.UpstreamProtocol != "" && filter.UpstreamProtocol != "http" && filter.UpstreamProtocol != "ws" {
+		response.BadRequest(c, "Invalid upstream_protocol")
 		return
 	}
 	data, err := h.opsService.GetEgress(c.Request.Context(), filter, dim, c.Query("ip"), bucketSeconds)

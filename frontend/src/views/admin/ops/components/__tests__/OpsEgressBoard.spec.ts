@@ -34,3 +34,18 @@ it('returns to the same mounted IP report and scroll position after each log', a
   expect(view.findAllComponents(OpsEgressReport)).toHaveLength(1)
   view.unmount()
 })
+
+it('emits the selected upstream protocol and follows changes from the trend chart', async () => {
+  const view = shallowMount(OpsEgressBoard, {
+    props: { params: {}, refresh: 0, protocol: '' },
+    global: { stubs: { OpsProtocolFilter: false } }
+  })
+  const buttons = view.findAll('[role="group"] button')
+  expect(buttons[0].attributes('aria-pressed')).toBe('true')
+  await buttons[2].trigger('click')
+  expect(view.emitted('update:protocol')).toEqual([['ws']])
+  await view.setProps({ protocol: 'http' })
+  expect(buttons[1].attributes('aria-pressed')).toBe('true')
+  expect(buttons[2].attributes('aria-pressed')).toBe('false')
+  view.unmount()
+})

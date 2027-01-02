@@ -78,19 +78,21 @@
           @open-details="openErrorDetails('request')"
         />
         <OpsErrorTrendChart
-          :throughput="throughputTrend?.points"
+          :throughput="protocol ? undefined : throughputTrend?.points"
+          v-model:protocol="protocol"
           @drill="drillTrend"
-          :points="errorTrend?.points ?? []"
-          :loading="loadingErrorTrend"
+          :points="(protocol ? filteredTrend : errorTrend)?.points ?? []"
+          :loading="loadingErrorTrend || filteringTrend"
           :time-range="timeRange"
-          @open-request-errors="openErrorDetails('request')"
-          @open-upstream-errors="openErrorDetails('upstream')"
+          @open-request-errors="openErrorDetails('request', protocol)"
+          @open-upstream-errors="openErrorDetails('upstream', protocol)"
         />
       </div>
 
       <OpsEgressBoard
         v-if="opsEnabled && !(loading && !hasLoadedOnce)"
-        :params="buildApiParams()"
+        :params="{ ...buildApiParams(), upstream_protocol: protocol || undefined }"
+        v-model:protocol="protocol"
         :refresh="dashboardRefreshToken"
       />
 
@@ -126,6 +128,7 @@
         <OpsErrorDetailsModal
           :show="showErrorDetails"
           :initial-code="trendFilter.code"
+          :upstream-protocol="trendFilter.protocol"
           :initial-excluded="trendFilter.excluded"
           :time-range="trendFilter.start ? 'custom' : timeRange"
           :custom-start-time="trendFilter.start || customStartTime"
@@ -417,6 +420,30 @@ const autoRefreshCountdown = ref(0)
 
 // Used to trigger child component refreshes in a single shared cadence.
 const dashboardRefreshToken = ref(0)
+const protocol = ref('')
+const filteredTrend = ref<OpsErrorTrendResponse | null>(null)
+const filteringTrend = ref(false)
+// The dashboard snapshot contains the unfiltered series. Select a protocol
+// without replacing the other panels or using all traffic as its denominator.
+watch([protocol, errorTrend], async ([value], previous, cleanup) => {
+  if (previous[0] !== value) filteredTrend.value = null
+  filteringTrend.value = !!value
+  if (!value) return
+  const controller = new AbortController()
+  const { signal } = controller
+  cleanup(() => controller.abort())
+  try {
+    const data = await opsAPI.getErrorTrend({ ...buildApiParams(), upstream_protocol: value }, { signal })
+    if (!signal.aborted) filteredTrend.value = data
+  } catch {
+    if (!signal.aborted) {
+      filteredTrend.value = null
+      appStore.showError(t('admin.ops.failedToLoadErrorTrend'))
+    }
+  } finally {
+    if (!signal.aborted) filteringTrend.value = false
+  }
+})
 
 // Countdown timer (drives auto refresh; updates every second)
 const { pause: pauseCountdown, resume: resumeCountdown } = useIntervalFn(
@@ -482,17 +509,17 @@ function handleOpenRequestDetails(preset?: OpsRequestDetailsPreset) {
   showRequestDetails.value = true
 }
 
-const trendFilter = ref<{ code?: number | 'nonLimit'; excluded?: boolean; start?: string; end?: string }>({})
+const trendFilter = ref<{ protocol?: string; code?: number | 'nonLimit'; excluded?: boolean; start?: string; end?: string }>({})
 function drillTrend(index: number, start?: string, end?: string) {
   if (index === 2 && !start) {
     document.getElementById('ops-egress')?.scrollIntoView({ behavior: 'smooth' })
     return
   }
-  openErrorDetails(index === 0 || index === 4 ? 'request' : 'upstream')
-  trendFilter.value = { code: index === 1 ? 'nonLimit' : index === 2 ? 429 : index === 3 ? 529 : undefined, excluded: index === 4, start, end }
+  openErrorDetails(index === 0 || index === 4 ? 'request' : 'upstream', protocol.value)
+  trendFilter.value = { protocol: protocol.value, code: index === 1 ? 'nonLimit' : index === 2 ? 429 : index === 3 ? 529 : undefined, excluded: index === 4, start, end }
 }
-function openErrorDetails(kind: 'request' | 'upstream') {
-  trendFilter.value = {}
+function openErrorDetails(kind: 'request' | 'upstream', upstreamProtocol = '') {
+  trendFilter.value = { protocol: upstreamProtocol }
   errorDetailsType.value = kind
   // Ensure only one modal visible at a time.
   showRequestDetails.value = false

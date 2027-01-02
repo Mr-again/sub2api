@@ -231,29 +231,7 @@ func markOpenAIWSClientVisibleFailure(c *gin.Context, eventType string, payload 
 	if eventType != "error" && eventType != "response.failed" {
 		return
 	}
-	prefix := "error"
-	if eventType == "response.failed" {
-		prefix = "response.error"
-	}
-	code := strings.TrimSpace(gjson.GetBytes(payload, prefix+".code").String())
-	errType := strings.TrimSpace(gjson.GetBytes(payload, prefix+".type").String())
-	message := strings.TrimSpace(gjson.GetBytes(payload, prefix+".message").String())
-	if eventType == "response.failed" && code == "" && errType == "" && message == "" {
-		prefix = "error"
-		code = strings.TrimSpace(gjson.GetBytes(payload, prefix+".code").String())
-		errType = strings.TrimSpace(gjson.GetBytes(payload, prefix+".type").String())
-		message = strings.TrimSpace(gjson.GetBytes(payload, prefix+".message").String())
-	}
-	status := int(gjson.GetBytes(payload, prefix+".status_code").Int())
-	if status == 0 {
-		status = int(gjson.GetBytes(payload, prefix+".status").Int())
-	}
-	if status == 0 && eventType == "error" {
-		status = int(gjson.GetBytes(payload, "status").Int())
-	}
-	if status == 0 {
-		status = openAIWSErrorHTTPStatusFromRaw(code, errType)
-	}
+	code, errType, message, status := wsFailureFields(eventType, payload)
 	if errType == "" {
 		errType = "upstream_error"
 	}
@@ -382,9 +360,11 @@ func recordOpenAIWSDialOpsError(c *gin.Context, account *Account, statusCode int
 	if respHeaders != nil {
 		upstreamReqID = strings.TrimSpace(respHeaders.Get("x-request-id"))
 	}
+	proxyID, proxyName := opsUpstreamWSProxyAttribution(account)
 	appendOpsUpstreamError(c, OpsUpstreamErrorEvent{
-		ProxyID:              opsUpstreamProxyID(account),
-		ProxyName:            opsUpstreamProxyName(account),
+		Stage:                "ws_handshake",
+		ProxyID:              proxyID,
+		ProxyName:            proxyName,
 		Platform:             account.Platform,
 		AccountID:            account.ID,
 		AccountName:          account.Name,
@@ -459,6 +439,7 @@ func (s *OpenAIGatewayService) handleOpenAIWSIngressDialFailure(
 	statusCode := dialErr.StatusCode
 	respHeaders := dialErr.ResponseHeaders
 	respBody := dialErr.ResponseBody
+	s.beginWSAttempt(c, account, canonicalModel).record(statusCode, isDegradationQuotaError(string(respBody)))
 
 	if statusCode == http.StatusTooManyRequests {
 		recordOpenAIWSDialOpsError(c, account, statusCode, err, respHeaders, respBody, passthrough)

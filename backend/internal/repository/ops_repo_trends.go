@@ -425,6 +425,9 @@ func fillOpsThroughputBuckets(start, end time.Time, bucketSeconds int, points []
 	return out
 }
 
+// Local stream failures can also infer 429. Only WS provider frames qualify.
+const opsProviderStatusSQL = `(CASE WHEN failure_stage='ws_protocol' THEN COALESCE(inferred_status_code,0) WHEN failure_stage IS NOT NULL THEN COALESCE(upstream_status_code,0) ELSE 0 END)`
+
 func (r *opsRepository) GetErrorTrend(ctx context.Context, filter *service.OpsDashboardFilter, bucketSeconds int) (*service.OpsErrorTrendResponse, error) {
 	if r == nil || r.db == nil {
 		return nil, fmt.Errorf("nil ops repository")
@@ -446,6 +449,9 @@ func (r *opsRepository) GetErrorTrend(ctx context.Context, filter *service.OpsDa
 	start := filter.StartTime.UTC()
 	end := filter.EndTime.UTC()
 	where, args, _ := buildErrorWhere(filter, start, end, 1)
+	if clause := opsProtocolClause(filter.UpstreamProtocol, ""); clause != "" {
+		where += " AND " + clause
+	}
 	bucketExpr := opsBucketExprForError(bucketSeconds)
 
 	q := `
@@ -454,9 +460,9 @@ SELECT
   COUNT(*) FILTER (WHERE COALESCE(status_code, 0) >= 400) AS error_total,
   COUNT(*) FILTER (WHERE COALESCE(status_code, 0) >= 400 AND is_business_limited) AS business_limited,
   COUNT(*) FILTER (WHERE COALESCE(status_code, 0) >= 400 AND NOT is_business_limited) AS error_sla,
-  COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND (CASE WHEN failure_stage IS NOT NULL THEN COALESCE(upstream_status_code,0) ELSE 0 END) NOT IN (429, 529)) AS upstream_excl,
-  COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND (CASE WHEN failure_stage IS NOT NULL THEN COALESCE(upstream_status_code,0) ELSE 0 END) = 429) AS upstream_429,
-  COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND (CASE WHEN failure_stage IS NOT NULL THEN COALESCE(upstream_status_code,0) ELSE 0 END) = 529) AS upstream_529
+  COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND ` + opsProviderStatusSQL + ` NOT IN (429, 529)) AS upstream_excl,
+  COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND ` + opsProviderStatusSQL + ` = 429) AS upstream_429,
+  COUNT(*) FILTER (WHERE error_owner = 'provider' AND NOT is_business_limited AND ` + opsProviderStatusSQL + ` = 529) AS upstream_529
 FROM ops_error_logs
 ` + where + `
 GROUP BY 1

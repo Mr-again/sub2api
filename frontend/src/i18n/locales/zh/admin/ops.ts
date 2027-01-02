@@ -124,6 +124,8 @@ export default {
       system: '系统',
       other: '其他',
       egress: {
+        protocol: '上游协议',
+        all: '全部',
         title: "上游 429 限流分析",
         ip: "出口 IP",
         account: "账号",
@@ -140,8 +142,8 @@ export default {
         trend: "出口趋势 · 前 5 名",
         unknown: "未知出口",
         direct: "直连",
-        empty: "此时段未记录到上游 HTTP 429",
-        note: "按 HTTP 调用尝试统计，含重试。账号用量达上限的 429 计入调用次数，排除在限流次数之外。IP 来自最近 5 分钟的探测，轮换代理可能不准确。近 7 天按分钟记录，更早数据按小时保留至 90 天，排行最多显示 500 项。",
+        empty: "此时段未记录到上游 429",
+        note: "按 HTTP 请求和 WebSocket 模型请求统计，含重试和失败握手，不含心跳及输出帧。账号用量达上限的 429 计入调用次数，排除在限流次数之外。IP 来自最近 5 分钟的探测，轮换代理可能不准确。近 7 天按分钟记录，更早数据按小时保留至 90 天，排行最多显示 500 项。",
         logsNote: "最近 50 条含限流 429 的请求日志，含重试后成功的请求。仅出现账号用量达上限的请求已过滤。",
         more: "展开全部",
         less: "收起",
@@ -348,6 +350,8 @@ export default {
       },
       // Error Detail Modal
       httpStatus: {
+        ws_handshake: 'WebSocket 握手',
+        ws_protocol: 'WebSocket 消息',
         prepare: '请求准备',
         gateway: "网关 HTTP",
         upstream: "上游 HTTP",
@@ -875,7 +879,7 @@ export default {
         throughputTrend: '当前窗口内的请求/QPS 与 token/TPS 趋势。',
         switchRateTrend: '近5小时内账号切换次数 / 请求总数的趋势（平均切换次数）。',
         latencyHistogram: '成功请求的请求时长分布（毫秒）。',
-        errorTrend: '按请求日志统计，分类可能重叠。请求错误排除业务限制，上游 429 和 529 单列。比例以 SLA 请求数为分母，业务限制以全部请求数为分母。逐次重试请看下方出口分析。',
+        errorTrend: '按请求日志统计，分类可能重叠。请求错误排除业务限制，上游 429 和 529 单列。比例以 SLA 请求数为分母，业务限制以全部请求数为分母。单协议仅显示可归因的上游异常，比例仅在全部协议下提供。',
         errorDistribution: '按状态码统计的错误分布（SLA 口径，排除业务限制）。',
         upstreamErrors: '上游服务返回的错误，包括API提供商的错误响应（排除429/529限流错误）。',
         goroutines:
